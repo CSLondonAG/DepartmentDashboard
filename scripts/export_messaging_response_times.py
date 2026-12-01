@@ -40,6 +40,17 @@ def run_batch(sessions, verify, state, save, limit, pause=lambda: time.sleep(2))
     return None
 
 
+def run_all_batches(sessions, verify, state, save, batch_size, pause=lambda: time.sleep(2), report=print):
+    """Run successive sequential batches until complete or until the first error."""
+    while any(name not in state["processed"] for name in sessions):
+        error = run_batch(sessions, verify, state, save, limit=batch_size, pause=pause)
+        if error:
+            return error
+        done = sum(name in state["processed"] for name in sessions)
+        report(f"Checked {done}/{len(sessions)} sessions. Progress saved.")
+    return None
+
+
 def derive_response(assignments, events):
     """Return a response only when the first accepted human assignment matches the sender."""
     accepted = [a for a in assignments if a.get("AcceptDateTime") and a.get("UserId")
@@ -124,7 +135,7 @@ def main():
     parser.add_argument("--session", help="Optional single session name for a pilot")
     parser.add_argument("--confirm-outside-business-hours", action="store_true",
                         help="Confirm the team is outside its live operating hours before a batch")
-    parser.add_argument("--batch-size", type=int, default=50, help="Maximum sessions this run (1–50)")
+    parser.add_argument("--batch-size", type=int, default=50, help="Sessions per progress report (1–50)")
     args = parser.parse_args()
     if not args.session and not args.confirm_outside_business_hours:
         parser.error("Confirm that the team is outside live operating hours with --confirm-outside-business-hours.")
@@ -235,15 +246,10 @@ def main():
         except Exception as exc:
             return name, None, type(exc).__name__
 
-    error = run_batch(sessions, verify, state, save, limit=args.batch_size)
+    error = run_all_batches(sessions, verify, state, save, batch_size=args.batch_size)
     if error:
         name, reason = error
         raise SystemExit(f"Stopped at {name or 'batch limit'}: {reason}. Progress is saved; retry later.")
-    remaining = len(sessions) - len(state["processed"])
-    if remaining:
-        print(f"Checked {len(state['processed'])}/{len(sessions)} sessions. Progress saved; "
-              "no complete output was written. Run the same command again when appropriate.")
-        return
     results = [row["session"] for row in state["processed"].values() if row and row["session"]]
     results.sort(key=lambda row: row["Messaging Session Name"])
     with output.open("w", encoding="utf-8", newline="") as stream:

@@ -17,16 +17,16 @@ The helper saves only IDs and timing data, never message text or access tokens.
    python scripts/export_messaging_response_times.py --org prod --session MS-00000748 --output pilot.csv
    ```
 
-4. Outside the team's live operating hours, to run one bounded batch, run:
+4. Outside the team's live operating hours, to run the complete export, run:
 
    ```powershell
    python scripts/export_messaging_response_times.py --org prod --confirm-outside-business-hours
    ```
 
-   Each run checks at most 50 sessions, one at a time, with at least two seconds between checks.
-   Run the same command again to resume. The helper stops immediately on an API error. It does
-   not measure other apps' Salesforce usage or active-conversation capacity. Stop if operations
-   report any impact.
+   The helper checks sessions one at a time with at least two seconds between checks, reports
+   progress every 50 sessions, and continues automatically until complete. It stops on an API
+   error; rerun the same command to resume from the checkpoint. It does not measure other apps'
+   Salesforce usage or active-conversation capacity. Stop if operations report any impact.
 5. Only when it says **Wrote ... verified sessions**, upload both
    `report_messaging_verified_responses.csv` and `report_messaging_assignment_responses.csv`
    together with the matching reports to the root of each dashboard repo. No complete output is

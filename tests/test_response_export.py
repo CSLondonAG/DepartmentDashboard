@@ -55,6 +55,32 @@ def test_old_checkpoint_request_history_does_not_limit_batch():
     assert error is None and calls == [("A", "1")]
 
 
+def test_all_batches_continue_sequentially_without_another_start():
+    from scripts.export_messaging_response_times import run_all_batches
+    sessions = {str(i): str(i) for i in range(6)}
+    state = {"processed": {}}
+    calls = []
+    reports = []
+    error = run_all_batches(sessions, lambda item: (calls.append(item[0]) or (item[0], None, None)),
+                            state, lambda: None, batch_size=2, pause=lambda: None, report=reports.append)
+    assert error is None and calls == ["0", "1", "2", "3", "4", "5"]
+    assert len(state["processed"]) == 6
+    assert len(reports) == 3
+
+
+def test_all_batches_stop_immediately_on_error_and_keep_progress():
+    from scripts.export_messaging_response_times import run_all_batches
+    state = {"processed": {}}
+    calls = []
+    def verify(item):
+        calls.append(item[0])
+        return (item[0], None, "HTTPError" if item[0] == "2" else None)
+    error = run_all_batches({str(i): str(i) for i in range(6)}, verify, state, lambda: None,
+                            batch_size=2, pause=lambda: None, report=lambda _: None)
+    assert error == ("2", "HTTPError") and calls == ["0", "1", "2"]
+    assert set(state["processed"]) == {"0", "1"}
+
+
 def test_transfer_flags_first_agent_without_reply_and_times_second_agent():
     from scripts.export_messaging_response_times import derive_assignment_responses
     from datetime import datetime, timezone
