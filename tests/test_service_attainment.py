@@ -14,7 +14,7 @@ from tests.fixtures import AS_OF, EMAIL_CASES, MSG_CASES, email_frame, email_row
 
 
 def test_elapsed_diagnostic_uses_business_hours_and_fills_missing():
-    from metrics.service_attainment import email_elapsed_diagnostic
+    from metrics.response_clocks import email_elapsed_diagnostic
 
     opened = pd.to_datetime(pd.Series(['2026-11-10 21:00'] * 3))
     completed = pd.to_datetime(pd.Series(['2026-11-11 08:00'] * 3))
@@ -24,7 +24,7 @@ def test_elapsed_diagnostic_uses_business_hours_and_fills_missing():
 
 
 def test_messaging_first_response_uses_time_after_acceptance():
-    from metrics.service_attainment import messaging_first_response_times
+    from metrics.response_clocks import messaging_first_response_times
 
     sessions = pd.DataFrame({
         'Service Rep First Response Time': [120, 70, 10],

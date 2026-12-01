@@ -104,11 +104,11 @@ from metrics.breakdowns import (
     combine_outcomes, dimension_table, first_queue_by_case,
 )
 from metrics.reconcile import email_cohort_reconciliation
+from metrics.response_clocks import email_elapsed_diagnostic, messaging_first_response_times
 from metrics.service_attainment import (
     COVERAGE_MIN_PCT, EMAIL_TARGET_BUSINESS_HOURS, MESSAGING_RESPONSE_COL,
     MESSAGING_TARGET_SEC, TARGET_PCT, attainment_series, build_overall, classify_email,
-    classify_messaging, email_elapsed_diagnostic, fmt_pct_floor, fmt_ratio, in_window,
-    messaging_first_response_times, reopened_summary,
+    classify_messaging, fmt_pct_floor, fmt_ratio, in_window, reopened_summary,
 )
 
 # =============================================================================
