@@ -107,7 +107,8 @@ from metrics.reconcile import email_cohort_reconciliation
 from metrics.service_attainment import (
     COVERAGE_MIN_PCT, EMAIL_TARGET_BUSINESS_HOURS, MESSAGING_RESPONSE_COL,
     MESSAGING_TARGET_SEC, TARGET_PCT, attainment_series, build_overall, classify_email,
-    classify_messaging, fmt_pct_floor, fmt_ratio, in_window, reopened_summary,
+    classify_messaging, email_elapsed_diagnostic, fmt_pct_floor, fmt_ratio, in_window,
+    messaging_first_response_times, reopened_summary,
 )
 
 # =============================================================================
@@ -425,7 +426,7 @@ W_CHAT_WAIT = 0.30              # penalty: average wait above target
 W_CHAT_ABANDON = 0.20           # penalty: share of chats abandoned
 
 # ---- Email SLA ----------------------------------------------------------
-EMAIL_TARGET_HRS = 1.0          # no response penalty at or below this average
+EMAIL_TARGET_HRS = EMAIL_TARGET_BUSINESS_HOURS
 # The penalty statistic is the 85th percentile of response time expressed in
 # multiples of each case's own target — "85% of emails were answered within this
 # many times their target".
@@ -438,17 +439,7 @@ EMAIL_TARGET_HRS = 1.0          # no response penalty at or below this average
 # closely with the hit rate that the penalty stops adding information.
 EMAIL_PENALTY_PERCENTILE = 0.85
 
-# ---- Reopened cases are measured differently -----------------------------
-# For a case routed only once, 'Elapsed Time (Hours)' matches time-to-first-
-# close within 0.02h — it genuinely is a first-response time, judged against the
-# case's own entitlement target.
-#
-# For a reopened case it tracks the LAST close instead (0.12h away, vs 2.37h
-# from the first), so it is a RESOLUTION time spanning every response cycle and
-# the customer's own reply time in between. Judging that against a 1-hour
-# response target measures the wrong thing. It gets its own resolution target,
-# and the two populations are scored separately then blended by volume.
-EMAIL_REOPENED_TARGET_HRS = 12.0
+# Reopened backlog retains its separate 12-business-hour clock in metrics.backlog.
 
 # Tolerance in MULTIPLES OF TARGET, not hours, so a 4-hour entitlement gets
 # proportionate slack instead of being judged on an absolute hour count.
@@ -528,10 +519,6 @@ OWNER_COLUMN_CANDIDATES = [
 # Case identifier in email.csv, joined to 'Work Item: Name' in report_items.csv
 # for the exact volume/SLA reconciliation.
 EMAIL_CASE_KEY = "Case Number"
-
-# A case can carry several entitlement milestones. "lenient" keeps the longest
-# target (the wider entitlement actually promised); "strictest" keeps the shortest.
-EMAIL_MILESTONE_PREFERENCE = "lenient"
 
 # Status values that mean the case is finished. Used to tell a genuinely OPEN
 # case (no reply yet -> a breach once past target) apart from a case that was
@@ -1404,59 +1391,27 @@ dq["messaging_sessions_without_agent_work"] = int(
     (messaging_sessions["Assignments"] == 0).sum())
 
 # ---------------------------------------------------------------------------
-# Per-case SLA target.
-#
-# email.csv carries 'Target Response (Hours)' per case (1hr for most, but some
-# are 4hr or 6hr). Judging every case against a single global 1hr target marks
-# the slower-target cases as breaches when they are comfortably inside their own
-# entitlement. Each case is now scored against its own target, falling back to
-# EMAIL_TARGET_HRS where the column is absent or blank.
+# Email first responses use the same four-business-hour target as attainment.
 # ---------------------------------------------------------------------------
-if "Target Response (Hours)" in email_sla_df.columns:
-    email_sla_df["Target Hrs"] = pd.to_numeric(
-        email_sla_df["Target Response (Hours)"], errors="coerce")
-else:
-    email_sla_df["Target Hrs"] = pd.NA
-_missing_target = email_sla_df["Target Hrs"].isna() | (email_sla_df["Target Hrs"] <= 0)
-email_sla_df.loc[_missing_target, "Target Hrs"] = EMAIL_TARGET_HRS
-email_sla_df["Target Hrs"] = email_sla_df["Target Hrs"].astype(float)
-dq["email_target_defaulted"] = int(_missing_target.sum())
-dq["email_target_non_default"] = int((email_sla_df["Target Hrs"] != EMAIL_TARGET_HRS).sum())
+email_sla_df["Target Hrs"] = EMAIL_TARGET_BUSINESS_HOURS
 
 # ---------------------------------------------------------------------------
 # One row per case.
 #
-# A case can carry more than one entitlement milestone, producing several rows
-# with identical timestamps but different targets (e.g. both a 1 Hour and a
-# 6 Hour milestone). Left as-is the case is scored twice, against two different
-# targets. Keep a single row per case, using the MOST LENIENT (longest) target
-# on the basis that the wider entitlement is the one actually promised.
+# Ingestion has already reconciled repeated case numbers, preferring answered rows.
 # ---------------------------------------------------------------------------
 if EMAIL_CASE_KEY in email_sla_df.columns:
     email_sla_df[EMAIL_CASE_KEY] = email_sla_df[EMAIL_CASE_KEY].astype(str).str.strip()
-    _before = len(email_sla_df)
-    email_sla_df = (
-        email_sla_df.sort_values("Target Hrs", ascending=(EMAIL_MILESTONE_PREFERENCE == "strictest"))
-        .drop_duplicates(subset=[EMAIL_CASE_KEY], keep="first")
-        .sort_index()
-    )
-    dq["email_milestone_dupes"] = int(_before - len(email_sla_df))
 else:
     dq["email_no_case_key"] = True
 
-# FIX #4: 'Completion Date' was parsed and never used. Use it to fill any missing
-# elapsed time, so a blank pre-computed column no longer silently drops emails
-# from every SLA calculation.
+# Compare the export's business hours with the same business-hours calendar.
 if "Completion Date" in email_sla_df.columns:
-    _derived = (email_sla_df["Completion Date"] - email_sla_df["Date/Time Opened"]).dt.total_seconds() / 3600.0
-    _fillable = email_sla_df["Elapsed Time (Hours)"].isna() & _derived.notna() & (_derived >= 0)
-    dq["elapsed_derived_from_completion"] = int(_fillable.sum())
-    email_sla_df.loc[_fillable, "Elapsed Time (Hours)"] = _derived[_fillable]
-
-    _disagree = (
-        email_sla_df["Elapsed Time (Hours)"].notna() & _derived.notna()
-        & ((email_sla_df["Elapsed Time (Hours)"] - _derived).abs() > 0.5)
-    )
+    _before_elapsed = email_sla_df["Elapsed Time (Hours)"].notna()
+    email_sla_df["Elapsed Time (Hours)"], _disagree = email_elapsed_diagnostic(
+        email_sla_df["Date/Time Opened"], email_sla_df["Completion Date"],
+        email_sla_df["Elapsed Time (Hours)"])
+    dq["elapsed_derived_from_completion"] = int((~_before_elapsed & email_sla_df["Elapsed Time (Hours)"].notna()).sum())
     dq["elapsed_disagrees_with_completion"] = int(_disagree.sum())
 
 # ---------------------------------------------------------------------------
@@ -1516,59 +1471,18 @@ for _df, _label in ((df_items, "items"),
     dq[f"no_start_{_label}"] = int(_df["Start DT"].isna().sum())
 
 # ---------------------------------------------------------------------------
-# Email response timestamp, effective elapsed time, and "counts toward SLA".
-#
-# An email has a response time from either source: an explicit Completion Date,
-# or Date/Time Opened + Elapsed Time (Hours). Deriving one canonical column lets
-# the SLA use the OPENED-OR-RESPONDED window (see email_window_slice) and lets
-# the two halves of the score agree about which emails exist.
-#
-# Unanswered emails: previously an email with no reply counted as a failure in
-# the "replied <=1hr" term but was skipped by .mean() in the average-response
-# term — the two halves of the same score disagreed. Now an unanswered email
-# counts as a breach ONLY once it is already past target; one that arrived more
-# recently than the target is "not yet due" and is excluded from both terms.
+# Email quality counts use the first-response attainment definition.
 # ---------------------------------------------------------------------------
 if "Completion Date" not in email_sla_df.columns:
     email_sla_df["Completion Date"] = pd.NaT
 
-_from_elapsed = email_sla_df["Date/Time Opened"] + pd.to_timedelta(
-    email_sla_df["Elapsed Time (Hours)"], unit="h", errors="coerce")
-# Cast the fallback to the column's own datetime dtype: filling datetime64[us] with a differently
-# typed datetime array raises Pandas4Warning today and will raise in a future pandas.
-# (Legacy diagnostic only: the headline attainment uses Completion Date, never Elapsed Time.)
-_from_elapsed = pd.to_datetime(_from_elapsed).astype(email_sla_df["Completion Date"].dtype)
-email_sla_df["Response DT"] = email_sla_df["Completion Date"].fillna(_from_elapsed)
-
-email_sla_df["Is Answered"] = email_sla_df["Response DT"].notna()
-_age_hrs = (DATA_ASOF - email_sla_df["Date/Time Opened"]).dt.total_seconds() / 3600.0
-
-# Answered -> the real elapsed time. Unanswered -> how long it has been waiting.
-email_sla_df["Effective Elapsed"] = email_sla_df["Elapsed Time (Hours)"].where(
-    email_sla_df["Is Answered"], _age_hrs)
-# A case that is already CLOSED but has no completion time for its response
-# milestone cannot be measured — there is no response timestamp to compare
-# against the target, and ageing it to "now" would be meaningless because the
-# case is not actually still waiting. Excluded from the score and reported.
-if "Status" in email_sla_df.columns:
-    _closed = email_sla_df["Status"].astype(str).str.strip().str.lower().isin(EMAIL_CLOSED_STATUSES)
-else:
-    _closed = pd.Series(False, index=email_sla_df.index)
-email_sla_df["Unmeasurable"] = ~email_sla_df["Is Answered"] & _closed
-dq["email_unmeasurable"] = int(email_sla_df["Unmeasurable"].sum())
-
-# "Not yet due" is judged against the case's OWN target, not a global 1hr.
-email_sla_df["Counts Toward SLA"] = (
-    email_sla_df["Effective Elapsed"].notna()
-    & ~email_sla_df["Unmeasurable"]
-    & (email_sla_df["Is Answered"] | (_age_hrs > email_sla_df["Target Hrs"]))
-)
-
-_still_open = ~email_sla_df["Is Answered"] & ~email_sla_df["Unmeasurable"]
-dq["email_unanswered_breach"] = int((_still_open & (_age_hrs > email_sla_df["Target Hrs"])).sum())
-dq["email_unanswered_not_due"] = int((_still_open & (_age_hrs <= email_sla_df["Target Hrs"])).sum())
-dq["email_no_response_time"] = int((~email_sla_df["Counts Toward SLA"]
-                                    & email_sla_df["Is Answered"]).sum())
+# Use the same classification and business clock as the displayed headline.
+# Business elapsed hours cannot be added as ordinary hours to infer a timestamp.
+if email_ingest.can_compute_attainment:
+    _email_quality = classify_email(email_sla_df, DATA_ASOF)["Outcome"]
+    dq["email_unmeasurable"] = int(_email_quality.eq("email_unmeasurable_closed_no_response").sum())
+    dq["email_unanswered_breach"] = int(_email_quality.eq("email_fail_unanswered").sum())
+    dq["email_unanswered_not_due"] = int(_email_quality.eq("email_pending").sum())
 
 
 # ---------------------------------------------------------------------------
@@ -1752,7 +1666,7 @@ with st.expander(":material/info: Data files & quality"):
             notes.append(f"⚠️ **{dq[key]}** {msg}.")
     if dq.get("elapsed_derived_from_completion"):
         notes.append(f"**{dq['elapsed_derived_from_completion']}** emails had a blank elapsed time, "
-                     f"derived from Completion Date − Date/Time Opened.")
+                     f"derived as business hours between opening and completion.")
     for _lbl, _rn in _col_renames.items():
         notes.append(f"`{_lbl}`: column name(s) auto-matched — {', '.join(f'`{r}`' for r in _rn)}. "
                      f"The export renamed these; the dashboard adapted, but worth keeping consistent.")
@@ -1812,10 +1726,6 @@ with st.expander(":material/info: Data files & quality"):
     if dq.get("handle_time_used"):
         notes.append(f"Handle time taken from the exact 'Handle Time' column for "
                      f"**{dq['handle_time_used']:,}** rows (Start/End DT are minute-resolution).")
-    if dq.get("email_milestone_dupes"):
-        notes.append(f"**{dq['email_milestone_dupes']:,}** duplicate milestone row(s) collapsed so each "
-                     f"case is scored once, keeping the "
-                     f"{'longest' if EMAIL_MILESTONE_PREFERENCE == 'lenient' else 'shortest'} target.")
     if dq.get("email_unmeasurable"):
         notes.append(f"**{dq['email_unmeasurable']:,}** case(s) are closed but their response milestone "
                      f"never completed (no completion time). Excluded from the SLA as unmeasurable — "
@@ -1823,15 +1733,9 @@ with st.expander(":material/info: Data files & quality"):
     if dq.get("email_no_case_key"):
         notes.append(f"ℹ️ email.csv has no '{EMAIL_CASE_KEY}' column, so it cannot be reconciled "
                      f"case-by-case against report_items.csv.")
-    if dq.get("email_target_non_default"):
-        notes.append(f"**{dq['email_target_non_default']:,}** email case(s) have a response target "
-                     f"other than {EMAIL_TARGET_HRS:.0f}hr and are scored against their own target.")
-    if dq.get("email_target_defaulted"):
-        notes.append(f"**{dq['email_target_defaulted']:,}** email case(s) had no usable "
-                     f"'Target Response (Hours)' and defaulted to {EMAIL_TARGET_HRS:.0f}hr.")
     if dq.get("email_unanswered_breach"):
         notes.append(f"**{dq['email_unanswered_breach']}** email(s) have no response and are already "
-                     f"past the {EMAIL_TARGET_HRS:.0f}hr target — counted as SLA breaches, using "
+                     f"past the {EMAIL_TARGET_HRS:.0f} business-hour target — counted as SLA breaches, using "
                      f"time-waiting-so-far as their elapsed time.")
     if dq.get("email_unanswered_not_due"):
         notes.append(f"**{dq['email_unanswered_not_due']}** email(s) have no response but are not yet "
@@ -1841,7 +1745,7 @@ with st.expander(":material/info: Data files & quality"):
                      f"response time and cannot be scored.")
     if dq.get("elapsed_disagrees_with_completion"):
         notes.append(f"⚠️ **{dq['elapsed_disagrees_with_completion']}** emails have an 'Elapsed Time (Hours)' "
-                     f"that disagrees with Completion Date by more than 30 minutes.")
+                     f"that differs by more than 30 minutes from business hours between opening and completion.")
     if not shifts_path.exists():
         notes.append("shifts.csv not found — Schedule Adherence is unavailable (optional).")
 
@@ -1870,18 +1774,6 @@ messaging_work_period = messaging_items_df[
 ].copy()
 
 
-def _positive_metric(frame: pd.DataFrame, column: str) -> pd.Series:
-    """Numeric, strictly-positive Messaging metric values.
-
-    Salesforce emits zero when a response or message does not exist. Treating
-    that as a genuine zero-second response would incorrectly improve the SLA.
-    """
-    if column not in frame.columns:
-        return pd.Series(dtype="float64")
-    values = pd.to_numeric(frame[column], errors="coerce")
-    return values[values > 0]
-
-
 messaging_total = int(len(messaging_period))
 messaging_handled = int(messaging_period["Any_Closed"].sum())
 messaging_abandoned = int(
@@ -1896,8 +1788,7 @@ _messaging_handle = pd.to_numeric(
 ).dropna()
 messaging_aht = _messaging_handle.mean() if len(_messaging_handle) else None
 
-_messaging_first_response = _positive_metric(
-    messaging_period, "Service Rep First Response Time")
+_messaging_first_response = messaging_first_response_times(messaging_period)
 messaging_first_response_mean = (
     _messaging_first_response.mean() if len(_messaging_first_response) else None)
 messaging_first_response_median = (
@@ -1908,8 +1799,7 @@ messaging_first_response_target_pct = (
     messaging_first_response_in_target / len(_messaging_first_response) * 100
     if len(_messaging_first_response) else None)
 
-_messaging_accept_to_response = _positive_metric(
-    messaging_period, "Service Rep Accept To First Response Time")
+_messaging_accept_to_response = _messaging_first_response
 messaging_accept_to_response_median = (
     _messaging_accept_to_response.median() if len(_messaging_accept_to_response) else None)
 
@@ -2264,14 +2154,14 @@ render_custom_metric(
 _mr1, _mr2, _mr3, _mr4 = st.columns(4)
 render_custom_metric(
     _mr1, "First Response ≤60s", fmt_pct(messaging_first_response_target_pct),
-    "Share of sessions with a positive Service Rep First Response Time at or below 60 seconds. "
+    "Share of sessions with a positive accept-to-first-agent-response time at or below 60 seconds. "
     "Zero means no measurable agent response and is excluded from this denominator.",
     COLOR_NONE,
     f"{messaging_first_response_in_target:,} of {len(_messaging_first_response):,} measurable",
 )
 render_custom_metric(
     _mr2, "Median First Response", fmt_mmss(messaging_first_response_median),
-    "Median route-to-first-agent-response time. Median is used because asynchronous sessions "
+    "Median time from agent acceptance to first agent response. Median is used because asynchronous sessions "
     "create a substantial long tail.",
     COLOR_NONE,
     f"mean {fmt_mmss(messaging_first_response_mean)}",
@@ -2293,7 +2183,7 @@ render_custom_metric(
 with st.expander("Daily Enhanced Messaging detail"):
     _messaging_daily_rows = []
     for _d, _g in messaging_period.groupby(messaging_period["Start Time"].dt.date):
-        _fr = _positive_metric(_g, "Service Rep First Response Time")
+        _fr = messaging_first_response_times(_g)
         _handled = _g[_g["Any_Closed"]]
         _aht = pd.to_numeric(_handled["Total_Handle_Secs"], errors="coerce").dropna()
         _messaging_daily_rows.append({

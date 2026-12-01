@@ -100,6 +100,15 @@ def business_hours_between(start: pd.Series, end: pd.Series) -> pd.Series:
     return (_cum_business_seconds(end) - _cum_business_seconds(start)) / 3600.0
 
 
+def email_elapsed_diagnostic(opened: pd.Series, completed: pd.Series, elapsed: pd.Series):
+    """Fill missing elapsed hours and compare exported values on the same business calendar."""
+    derived = business_hours_between(opened, completed)
+    fillable = elapsed.isna() & derived.notna() & (completed >= opened)
+    filled = elapsed.where(~fillable, derived)
+    disagrees = elapsed.notna() & derived.notna() & ((elapsed - derived).abs() > 0.5)
+    return filled, disagrees
+
+
 # --------------------------------------------------------------------------- email
 def classify_email(
     df: pd.DataFrame,
@@ -160,6 +169,14 @@ def classify_email(
 
 
 # --------------------------------------------------------------------------- messaging
+def messaging_first_response_times(sessions: pd.DataFrame) -> pd.Series:
+    """Measurable seconds from agent acceptance to the first agent response."""
+    if MESSAGING_RESPONSE_COL not in sessions.columns:
+        return pd.Series(dtype="float64")
+    values = pd.to_numeric(sessions[MESSAGING_RESPONSE_COL], errors="coerce")
+    return values[values > 0]
+
+
 def classify_messaging(
     sessions: pd.DataFrame,
     target_sec: float = MESSAGING_TARGET_SEC,

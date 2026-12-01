@@ -13,6 +13,27 @@ from metrics.service_attainment import (
 from tests.fixtures import AS_OF, EMAIL_CASES, MSG_CASES, email_frame, email_row, msg_frame, msg_row
 
 
+def test_elapsed_diagnostic_uses_business_hours_and_fills_missing():
+    from metrics.service_attainment import email_elapsed_diagnostic
+
+    opened = pd.to_datetime(pd.Series(['2026-11-10 21:00'] * 3))
+    completed = pd.to_datetime(pd.Series(['2026-11-11 08:00'] * 3))
+    elapsed, disagrees = email_elapsed_diagnostic(opened, completed, pd.Series([2.0, 3.0, None]))
+    assert elapsed.tolist() == [2.0, 3.0, 2.0]
+    assert disagrees.tolist() == [False, True, False]
+
+
+def test_messaging_first_response_uses_time_after_acceptance():
+    from metrics.service_attainment import messaging_first_response_times
+
+    sessions = pd.DataFrame({
+        'Service Rep First Response Time': [120, 70, 10],
+        'Service Rep Accept To First Response Time': [20, 0, 7],
+    })
+    assert messaging_first_response_times(sessions).tolist() == [20, 7]
+    assert messaging_first_response_times(sessions.drop(columns=['Service Rep Accept To First Response Time'])).empty
+
+
 def bh(a, b):
     return float(business_hours_between(pd.Series([pd.Timestamp(a)]), pd.Series([pd.Timestamp(b)])).iloc[0])
 
