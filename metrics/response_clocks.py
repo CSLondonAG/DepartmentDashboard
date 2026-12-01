@@ -19,4 +19,5 @@ def messaging_first_response_times(sessions: pd.DataFrame) -> pd.Series:
     if MESSAGING_RESPONSE_COL not in sessions.columns:
         return pd.Series(dtype="float64")
     values = pd.to_numeric(sessions[MESSAGING_RESPONSE_COL], errors="coerce")
-    return values[values > 0]
+    verified = sessions.get("Verified Response", pd.Series(False, index=sessions.index)).fillna(False).astype(bool)
+    return values[(values > 0) | (verified & values.eq(0))]

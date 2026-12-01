@@ -90,6 +90,8 @@ import streamlit as st
 # importing the configured SLA target or dependent metric modules.
 import metrics.service_attainment as _service_attainment
 importlib.reload(_service_attainment)
+import metrics.response_clocks as _response_clocks
+importlib.reload(_response_clocks)
 
 from data.ingest import clean_email_frame, normalise_case_number, reopen_timing_available
 from metrics.adherence import (
@@ -111,6 +113,7 @@ from metrics.breakdowns import (
 )
 from metrics.reconcile import email_cohort_reconciliation
 from metrics.response_clocks import email_elapsed_diagnostic, messaging_first_response_times
+from metrics.verified_responses import apply_verified_responses
 from metrics.routing_sla import speed_to_answer_sla
 from metrics.service_attainment import (
     COVERAGE_MIN_PCT, EMAIL_TARGET_BUSINESS_HOURS, MESSAGING_RESPONSE_COL,
@@ -1068,6 +1071,7 @@ survey_path = resolve_path_case_insensitive("survey.csv")
 items_path = resolve_path_case_insensitive("report_items.csv")
 messaging_items_path = resolve_path_case_insensitive("report_messaging_agent_work.csv")
 messaging_metrics_path = resolve_path_case_insensitive("report_messaging_metrics.csv")
+verified_responses_path = resolve_path_case_insensitive("report_messaging_verified_responses.csv")
 pres_path = resolve_path_case_insensitive("report_presence.csv")
 shifts_path = resolve_path_case_insensitive("shifts.csv")
 
@@ -1387,6 +1391,10 @@ messaging_sessions = (
     .merge(_messaging_metric_wide, on="Messaging Session Name", how="left")
     .merge(_messaging_work_by_session, on="Messaging Session Name", how="left")
 )
+_verified_responses = (load_csv_cached(str(verified_responses_path), file_signature(verified_responses_path))
+                       if verified_responses_path.exists() else pd.DataFrame())
+messaging_sessions = apply_verified_responses(messaging_sessions, _verified_responses)
+dq["messaging_verified_responses"] = int(messaging_sessions["Verified Response"].sum())
 for _c in ("Assignments", "Accepted_Assignments", "Human_Agents"):
     messaging_sessions[_c] = messaging_sessions[_c].fillna(0).astype(int)
 for _c in ("Any_Closed", "Any_Abandoned", "Any_Canceled", "Any_Human_Closed",
@@ -1702,6 +1710,12 @@ with st.expander(":material/info: Data files & quality"):
             "but no matching Agent Work row. They remain in total session volume but are unclassified "
             "for human handling and abandonment."
         )
+    if dq.get("messaging_verified_responses"):
+        notes.append(f"**{dq['messaging_verified_responses']:,}** Messaging response times were "
+                     "verified from Salesforce conversation timestamps.")
+    elif not verified_responses_path.exists():
+        notes.append("ℹ️ Verified Messaging response export is not present; response times that cannot "
+                     "be measured remain unclassified.")
     if dq.get("messaging_duplicate_metric_rows"):
         notes.append(
             f"⚠️ **{dq['messaging_duplicate_metric_rows']:,}** Messaging metric row(s) repeat a "
@@ -2156,7 +2170,7 @@ _mr1, _mr2, _mr3, _mr4 = st.columns(4)
 render_custom_metric(
     _mr1, "First Response ≤60s", fmt_pct(messaging_first_response_target_pct),
     "Share of sessions with a positive accept-to-first-agent-response time at or below 60 seconds. "
-    "Zero means no measurable agent response and is excluded from this denominator.",
+    "Unverified zero values are excluded; independently verified zero-second responses are included.",
     COLOR_NONE,
     f"{messaging_first_response_in_target:,} of {len(_messaging_first_response):,} measurable",
 )

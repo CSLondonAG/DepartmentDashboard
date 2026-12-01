@@ -201,7 +201,7 @@ def classify_messaging(
     out["First Response Sec"] = resp
 
     handled = _bool("Any_Human_Closed")
-    has_response = resp > 0
+    has_response = (resp > 0) | (_bool("Verified Response") & resp.eq(0))
     messages = (pd.to_numeric(out["Agent Message Count"], errors="coerce")
                 if "Agent Message Count" in out.columns else pd.Series(np.nan, index=out.index))
     no_messages = messages.eq(0)
