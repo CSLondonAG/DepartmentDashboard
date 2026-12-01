@@ -53,3 +53,32 @@ def test_old_checkpoint_request_history_does_not_limit_batch():
     error = run_batch({"A": "1"}, lambda item: (calls.append(item) or ("A", None, None)), state,
                       lambda: None, limit=50, pause=lambda: None)
     assert error is None and calls == [("A", "1")]
+
+
+def test_transfer_flags_first_agent_without_reply_and_times_second_agent():
+    from scripts.export_messaging_response_times import derive_assignment_responses
+    from datetime import datetime, timezone
+    def event(when, user):
+        ts = datetime.fromisoformat(when).replace(tzinfo=timezone.utc)
+        return {"serverReceivedTimestamp": int(ts.timestamp() * 1000),
+                "sender": {"role": "Agent", "subject": user}}
+    assignments = [
+        {"Id": "0BzFIRST", "UserId": "005first", "AcceptDateTime": "2026-11-25T10:00:00+00:00", "CloseDateTime": "2026-11-25T10:02:00+00:00", "Status": "Closed"},
+        {"Id": "0BzSECOND", "UserId": "005second", "AcceptDateTime": "2026-11-25T10:03:00+00:00", "CloseDateTime": "2026-11-25T10:10:00+00:00", "Status": "Closed"},
+    ]
+    rows = derive_assignment_responses(assignments, [event("2026-11-25T10:03:30", "005second")])
+    assert [(r["Agent Work ID"], r["Response Status"], r["First Response Seconds"]) for r in rows] == [
+        ("0BzFIRST", "no_recorded_reply", None), ("0BzSECOND", "responded", 30.0)]
+    from scripts.export_messaging_response_times import derive_session_response
+    response = derive_session_response(rows)
+    assert response["Agent Work ID"] == "0BzSECOND"
+    assert response["First Response Seconds"] == 30.0
+
+
+def test_overlapping_assignments_for_same_agent_are_not_flagged_without_proof():
+    from scripts.export_messaging_response_times import derive_assignment_responses
+    assignments = [
+        {"Id": "a", "UserId": "005first", "AcceptDateTime": "2026-11-25T10:00:00+00:00", "CloseDateTime": "2026-11-25T10:03:00+00:00", "Status": "Closed"},
+        {"Id": "b", "UserId": "005first", "AcceptDateTime": "2026-11-25T10:02:00+00:00", "CloseDateTime": "2026-11-25T10:05:00+00:00", "Status": "Closed"},
+    ]
+    assert derive_assignment_responses(assignments, []) == []

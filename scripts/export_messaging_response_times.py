@@ -6,6 +6,7 @@ import argparse
 import csv
 import hashlib
 import json
+from collections import Counter
 import subprocess
 import sys
 import time
@@ -72,6 +73,48 @@ def derive_response(assignments, events):
             "First Response Seconds": round((reply - start).total_seconds(), 3)}
 
 
+def derive_assignment_responses(assignments, events):
+    """Time each closed human assignment separately; skip overlapping assignments for the same agent."""
+    work = [a for a in assignments if a.get("AcceptDateTime") and a.get("CloseDateTime")
+            and a.get("UserId") and a.get("Status", "").casefold() == "closed"
+            and (a.get("User") or {}).get("Name", "").strip().casefold() != "automated process"]
+    work.sort(key=lambda a: _time(a["AcceptDateTime"]))
+    result = []
+    for a in work:
+        start, end = _time(a["AcceptDateTime"]), _time(a["CloseDateTime"])
+        if end < start:
+            continue
+        user = a["UserId"][:15]
+        if any(b is not a and b["UserId"][:15] == user
+               and _time(b["AcceptDateTime"]) <= end and _time(b["CloseDateTime"]) >= start
+               for b in work):
+            continue
+        messages = []
+        for event in events:
+            sender = event.get("sender") or {}
+            ms = event.get("serverReceivedTimestamp")
+            if sender.get("role") != "Agent" or str(sender.get("subject", ""))[:15] != user or ms is None:
+                continue
+            stamp = datetime.fromtimestamp(ms / 1000, tz=timezone.utc)
+            if start <= stamp <= end:
+                messages.append(stamp)
+        reply = min(messages) if messages else None
+        result.append({"Agent Work ID": a["Id"][:15], "Agent User ID": user,
+                       "Accepted At UTC": start.isoformat(),
+                       "First Response At UTC": reply.isoformat() if reply else "",
+                       "First Response Seconds": round((reply - start).total_seconds(), 3) if reply else None,
+                       "Response Status": "responded" if reply else "no_recorded_reply"})
+    return result
+
+
+def derive_session_response(assignment_rows):
+    """Use the first recorded human reply and its own assignment's acceptance clock."""
+    responses = [r for r in assignment_rows if r["Response Status"] == "responded"]
+    if not responses:
+        return None
+    return min(responses, key=lambda row: _time(row["First Response At UTC"]))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--org", default="prod", help="Salesforce CLI org alias")
@@ -88,7 +131,7 @@ def main():
     if not 1 <= args.batch_size <= 50:
         parser.error("--batch-size must be between 1 and 50.")
     output = Path(args.output or ("messaging_response_pilot.csv" if args.session else "report_messaging_verified_responses.csv"))
-    checkpoint = output.with_name(output.name + ".checkpoint.json")
+    checkpoint = output.with_name(output.name + ".assignment-v2.checkpoint.json")
 
     def sf_json(*arguments):
         command = ["sf.cmd" if sys.platform == "win32" else "sf", *arguments, "--target-org", args.org, "--json"]
@@ -118,6 +161,9 @@ def main():
     eligible = {r["Messaging Session Name"] for r in work
                 if r.get("Status", "").strip().casefold() == "closed"
                 and r.get("User: Full Name", "").strip().casefold() not in ("", "automated process")}
+    counts = Counter(r.get("Messaging Session Name", "").strip() for r in work
+                     if r.get("Accept Date", "").strip()
+                     and r.get("User: Full Name", "").strip().casefold() not in ("", "automated process"))
     sessions = {}
     positive_response = set()
     message_counts = {}
@@ -135,13 +181,14 @@ def main():
             if kind == "Agent Message Count":
                 message_counts[name] = value
     if not args.session:
-        sessions = {name: sid for name, sid in sessions.items() if name not in positive_response}
+        sessions = {name: sid for name, sid in sessions.items()
+                    if name not in positive_response or counts[name] > 1}
     if args.session and args.session not in sessions:
         raise SystemExit("Session not found in the supplied exports.")
     fingerprint = hashlib.sha256()
     for source in (args.metrics, args.work):
         fingerprint.update(Path(source).read_bytes())
-    fingerprint.update((args.org + "\0" + base + "\0" + (args.session or "") + "\0oldest-first-v1").encode())
+    fingerprint.update((args.org + "\0" + base + "\0" + (args.session or "") + "\0assignment-v2").encode())
     signature = fingerprint.hexdigest()
     if checkpoint.exists():
         state = json.loads(checkpoint.read_text(encoding="utf-8"))
@@ -163,17 +210,28 @@ def main():
             return name, None, "invalid session ID"
         try:
             session = query("SELECT Conversation.ConversationIdentifier FROM MessagingSession WHERE Id = '" + session_id + "'")
-            assignments = query("SELECT Id, UserId, User.Name, AcceptDateTime, CloseDateTime FROM AgentWork WHERE WorkItemId = '" + session_id + "' AND AcceptDateTime != NULL")
+            assignments = query("SELECT Id, UserId, User.Name, AcceptDateTime, CloseDateTime, Status FROM AgentWork WHERE WorkItemId = '" + session_id + "' AND AcceptDateTime != NULL")
             identifier = session[0]["Conversation"]["ConversationIdentifier"]
             transcript = get(transcript_path(identifier))
             entries = transcript.get("conversationEntries", [])
             agent_count = sum((entry.get("sender") or {}).get("role") == "Agent" for entry in entries)
             expected_count = message_counts.get(name)
-            row = (derive_response(assignments, entries)
-                   if len(entries) < 1000 and expected_count is not None and expected_count > 0 and agent_count >= expected_count
-                   else None)
-            return name, ({"Messaging Session Name": name, "Messaging Session ID": session_id, **row}
-                          if row is not None else None), None
+            if len(entries) >= 1000 or expected_count is None or agent_count < expected_count:
+                return name, None, None
+            details = derive_assignment_responses(assignments, entries)
+            row = derive_session_response(details)
+            if row:
+                first_accept = min((_time(a["AcceptDateTime"]) for a in assignments
+                                    if a.get("AcceptDateTime") and a.get("UserId")
+                                    and (a.get("User") or {}).get("Name", "").strip().casefold() != "automated process"), default=None)
+                first_event = min((datetime.fromtimestamp(e["serverReceivedTimestamp"] / 1000, tz=timezone.utc)
+                                   for e in entries if (e.get("sender") or {}).get("role") == "Agent"
+                                   and e.get("serverReceivedTimestamp") is not None
+                                   and first_accept and datetime.fromtimestamp(e["serverReceivedTimestamp"] / 1000, tz=timezone.utc) >= first_accept), default=None)
+                if first_event != _time(row["First Response At UTC"]):
+                    row = None
+            return name, {"session": ({"Messaging Session Name": name, "Messaging Session ID": session_id, **row} if row else None),
+                          "assignments": [{"Messaging Session Name": name, "Messaging Session ID": session_id, **a} for a in details]}, None
         except Exception as exc:
             return name, None, type(exc).__name__
 
@@ -186,15 +244,22 @@ def main():
         print(f"Checked {len(state['processed'])}/{len(sessions)} sessions. Progress saved; "
               "no complete output was written. Run the same command again when appropriate.")
         return
-    results = [row for row in state["processed"].values() if row is not None]
+    results = [row["session"] for row in state["processed"].values() if row and row["session"]]
     results.sort(key=lambda row: row["Messaging Session Name"])
     with output.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
-        writer.writerows(results)
-    unresolved = len(sessions) - len(results)
+        writer.writerows([{k: row.get(k, "") for k in fields} for row in results])
+    assignment_output = output.with_name("report_messaging_assignment_responses.csv" if not args.session else output.stem + "_assignments.csv")
+    assignment_fields = [*fields, "Response Status"]
+    assignment_rows = [a for row in state["processed"].values() if row for a in row["assignments"]]
+    with assignment_output.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=assignment_fields)
+        writer.writeheader()
+        writer.writerows(assignment_rows)
+    unresolved = len(sessions) - sum(row is not None for row in state["processed"].values())
     print(f"Wrote {len(results)} verified sessions to {output}; "
-          f"{unresolved} could not be verified.")
+          f"{len(assignment_rows)} assignments to {assignment_output}; {unresolved} sessions could not be verified.")
 
 
 if __name__ == "__main__":

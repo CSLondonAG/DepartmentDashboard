@@ -27,23 +27,27 @@ The helper saves only IDs and timing data, never message text or access tokens.
    Run the same command again to resume. The helper stops immediately on an API error. It does
    not measure other apps' Salesforce usage or active-conversation capacity. Stop if operations
    report any impact.
-5. Only when it says **Wrote ... verified sessions**, upload
-   `report_messaging_verified_responses.csv` together with the matching reports to the root of
-   each dashboard repo. No complete output is written during an unfinished batch; an older file
-   with that name may still exist, so do not upload it before completion.
+5. Only when it says **Wrote ... verified sessions**, upload both
+   `report_messaging_verified_responses.csv` and `report_messaging_assignment_responses.csv`
+   together with the matching reports to the root of each dashboard repo. No complete output is
+   written during an unfinished batch; older files may still exist, so do not upload them before
+   completion. The assignment-level workflow uses a new checkpoint and requires a fresh run.
 
 Progress is saved to a local `.checkpoint.json` file containing IDs and timing results, not
 message text or tokens. Keep it between runs. If the input reports or org change, move the old
 checkpoint aside and start a fresh export; do not combine different report snapshots.
 
 The helper requires access to Salesforce AgentWork, MessagingSession, Conversation and the
-Connect conversation entries API. It matches the earliest human acceptance to the first agent
-message only when the sender matches that assignment and the message falls within its accepted
-interval. Ambiguous matches or incomplete transcript results remain unmeasurable. A failed lookup
+Connect conversation entries API. It matches each agent message to an assignment by sender and
+the assignment's own acceptance and close times. A session uses its earliest matched human reply
+and that responding agent's acceptance; closed assignments with no recorded agent reply are
+separately highlighted for review. Overlapping assignments for one agent, ambiguous matches and
+incomplete transcripts remain unmeasurable. A failed lookup
 is printed by session name, and the command exits with a nonzero status: resolve failures and
 rerun before uploading. Connect transcripts may omit rich content; the helper refuses a match
 when the returned agent message count is less than the Salesforce session metric.
 
-Existing positive Salesforce response metrics are retained. This export cannot independently
-verify them; missing data or event types absent from the transcript API may still reduce coverage.
+Single-assignment sessions with an existing positive Salesforce response metric are not rechecked;
+sessions with missing metrics and sessions with multiple assignments are checked. Missing data or
+event types absent from the transcript API may still reduce coverage.
 The exporter requests conversation content from Salesforce but does not write message text to disk.
