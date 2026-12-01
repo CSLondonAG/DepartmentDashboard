@@ -50,4 +50,9 @@ when the returned agent message count is less than the Salesforce session metric
 Single-assignment sessions with an existing positive Salesforce response metric are not rechecked;
 sessions with missing metrics and sessions with multiple assignments are checked. Missing data or
 event types absent from the transcript API may still reduce coverage.
+Assignment-level percentages use each timed human assignment accepted in the selected period.
+The department dashboard also shows accepted, no-recorded-reply and unverified counts; untimed
+assignments do not enter the percentage denominator. Session volume and complete service remain
+separate session-level measures. The agent dashboard retains one session for volume but counts each
+timed assignment for response performance, including repeat acceptances by the same agent.
 The exporter requests conversation content from Salesforce but does not write message text to disk.

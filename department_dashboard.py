@@ -112,6 +112,7 @@ from metrics.breakdowns import (
     combine_outcomes, dimension_table, first_queue_by_case,
 )
 from metrics.reconcile import email_cohort_reconciliation
+from metrics.assignment_response_metrics import assignment_response_summary
 from metrics.response_clocks import email_elapsed_diagnostic, messaging_first_response_times
 from metrics.verified_responses import apply_verified_responses
 from metrics.routing_sla import speed_to_answer_sla
@@ -1072,6 +1073,7 @@ items_path = resolve_path_case_insensitive("report_items.csv")
 messaging_items_path = resolve_path_case_insensitive("report_messaging_agent_work.csv")
 messaging_metrics_path = resolve_path_case_insensitive("report_messaging_metrics.csv")
 verified_responses_path = resolve_path_case_insensitive("report_messaging_verified_responses.csv")
+assignment_responses_path = resolve_path_case_insensitive("report_messaging_assignment_responses.csv")
 pres_path = resolve_path_case_insensitive("report_presence.csv")
 shifts_path = resolve_path_case_insensitive("shifts.csv")
 
@@ -1793,6 +1795,16 @@ _messaging_period_names = set(messaging_period["Messaging Session Name"])
 messaging_work_period = messaging_items_df[
     messaging_items_df["Messaging Session Name"].isin(_messaging_period_names)
 ].copy()
+_eligible_session_names = set(messaging_sessions.loc[
+    messaging_sessions["Start Time"] >= pd.Timestamp(MESSAGING_SLA_START_DATE), "Messaging Session Name"])
+_assignment_period = messaging_items_df[
+    messaging_items_df["Messaging Session Name"].isin(_eligible_session_names)
+    & (messaging_items_df["Accept Date"] >= ts_start)
+    & (messaging_items_df["Accept Date"] < ts_end)
+].copy()
+_assignment_export = (load_csv_cached(str(assignment_responses_path), file_signature(assignment_responses_path))
+                      if assignment_responses_path.exists() else pd.DataFrame())
+_assignment_summary = assignment_response_summary(_assignment_period, _assignment_export)
 
 
 messaging_total = int(len(messaging_period))
@@ -2196,6 +2208,22 @@ render_custom_metric(
     COLOR_NONE,
     f"{messaging_customer_messages:,} customer messages",
 )
+
+_assign_col, _assign_note = st.columns([1, 3])
+render_custom_metric(
+    _assign_col, "Assignment replies ≤60s", fmt_pct(_assignment_summary.percentage),
+    "Measured human assignments accepted in the selected period; the response clock starts at "
+    "each agent's own acceptance. No recorded reply and unverified assignments are shown separately.",
+    COLOR_NONE,
+    f"{_assignment_summary.within:,} of {_assignment_summary.timed:,} timed assignments",
+)
+with _assign_note:
+    if not assignment_responses_path.exists():
+        st.info("Assignment-level response timing is unavailable until the verified assignment export is uploaded.")
+    else:
+        st.caption(f"{_assignment_summary.accepted:,} accepted human assignments: "
+                   f"{_assignment_summary.timed:,} timed, {_assignment_summary.no_reply:,} with no recorded agent reply, "
+                   f"{_assignment_summary.unverified:,} not verified. The percentage covers timed assignments only.")
 
 with st.expander("Daily Enhanced Messaging detail"):
     _messaging_daily_rows = []
