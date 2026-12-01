@@ -3,11 +3,12 @@
 Only identifiers and timestamps are written; transcript text is never saved.
 """
 import argparse
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import csv
+import hashlib
 import json
 import subprocess
 import sys
+import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -21,6 +22,27 @@ def _time(value):
 def transcript_path(identifier):
     return ("/services/data/v68.0/connect/conversation/" + urllib.parse.quote(identifier, safe="")
             + "/entries?queryDirection=FromStart&recordLimit=1000")
+
+
+def run_batch(sessions, verify, state, save, limit, now=time.time, pause=lambda: time.sleep(2)):
+    """Process a bounded sequential batch, checkpointing even before failed requests."""
+    pending = [item for item in sorted(sessions.items()) if item[0] not in state["processed"]]
+    for item in pending[:limit]:
+        current = now()
+        state["request_times"] = [t for t in state["request_times"] if t > current - 3600]
+        if len(state["request_times"]) >= 300:
+            save()
+            return None, "local hourly limit"
+        state["request_times"].append(current)
+        save()
+        name, row, error = verify(item)
+        if error:
+            save()
+            return name, error
+        state["processed"][name] = row
+        save()
+        pause()
+    return None
 
 
 def derive_response(assignments, events):
@@ -61,12 +83,18 @@ def main():
     parser.add_argument("--org", default="prod", help="Salesforce CLI org alias")
     parser.add_argument("--metrics", default="report_messaging_metrics.csv")
     parser.add_argument("--work", default="report_messaging_agent_work.csv")
-    parser.add_argument("--output", default="report_messaging_verified_responses.csv")
+    parser.add_argument("--output", help="Output CSV (defaults to a separate pilot file for --session)")
     parser.add_argument("--session", help="Optional single session name for a pilot")
+    parser.add_argument("--confirm-outside-business-hours", action="store_true",
+                        help="Confirm the team is outside its live operating hours before a batch")
+    parser.add_argument("--batch-size", type=int, default=50, help="Maximum sessions this run (1–50)")
     args = parser.parse_args()
-    if not args.session:
-        parser.error("Bulk transcript export is paused: Salesforce warns that the Connect API "
-                     "can consume active conversation capacity. Use --session for individual checks.")
+    if not args.session and not args.confirm_outside_business_hours:
+        parser.error("Confirm that the team is outside live operating hours with --confirm-outside-business-hours.")
+    if not 1 <= args.batch_size <= 50:
+        parser.error("--batch-size must be between 1 and 50.")
+    output = Path(args.output or ("messaging_response_pilot.csv" if args.session else "report_messaging_verified_responses.csv"))
+    checkpoint = output.with_name(output.name + ".checkpoint.json")
 
     def sf_json(*arguments):
         command = ["sf.cmd" if sys.platform == "win32" else "sf", *arguments, "--target-org", args.org, "--json"]
@@ -116,6 +144,23 @@ def main():
         sessions = {name: sid for name, sid in sessions.items() if name not in positive_response}
     if args.session and args.session not in sessions:
         raise SystemExit("Session not found in the supplied exports.")
+    fingerprint = hashlib.sha256()
+    for source in (args.metrics, args.work):
+        fingerprint.update(Path(source).read_bytes())
+    fingerprint.update((args.org + "\0" + base + "\0" + (args.session or "") + "\0oldest-first-v1").encode())
+    signature = fingerprint.hexdigest()
+    if checkpoint.exists():
+        state = json.loads(checkpoint.read_text(encoding="utf-8"))
+        if state.get("fingerprint") != signature:
+            raise SystemExit("Reports or org changed since the checkpoint. Move the old checkpoint aside before starting a new export.")
+    else:
+        state = {"fingerprint": signature, "processed": {}, "request_times": []}
+
+    def save():
+        temporary = checkpoint.with_name(checkpoint.name + ".tmp")
+        temporary.write_text(json.dumps(state), encoding="utf-8")
+        temporary.replace(checkpoint)
+
     fields = ["Messaging Session Name", "Messaging Session ID", "Agent Work ID", "Agent User ID",
               "Accepted At UTC", "First Response At UTC", "First Response Seconds"]
     def verify(item):
@@ -138,30 +183,24 @@ def main():
         except Exception as exc:
             return name, None, type(exc).__name__
 
-    results = []
-    failures = []
-    with ThreadPoolExecutor(max_workers=4) as executor:
-        futures = [executor.submit(verify, item) for item in sorted(sessions.items())]
-        for i, future in enumerate(as_completed(futures), 1):
-            name, row, error = future.result()
-            if error:
-                failures.append(name)
-                print(f"Could not verify {name}: {error}", file=sys.stderr)
-            elif row is not None:
-                results.append(row)
-            if i % 50 == 0:
-                print(f"Checked {i}/{len(sessions)} sessions; verified {len(results)}.", file=sys.stderr)
+    error = run_batch(sessions, verify, state, save, limit=args.batch_size)
+    if error:
+        name, reason = error
+        raise SystemExit(f"Stopped at {name or 'batch limit'}: {reason}. Progress is saved; retry later.")
+    remaining = len(sessions) - len(state["processed"])
+    if remaining:
+        print(f"Checked {len(state['processed'])}/{len(sessions)} sessions. Progress saved; "
+              "no complete output was written. Run the same command again when appropriate.")
+        return
+    results = [row for row in state["processed"].values() if row is not None]
     results.sort(key=lambda row: row["Messaging Session Name"])
-    output = Path(args.output)
     with output.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
         writer.writerows(results)
-    unresolved = len(sessions) - len(results) - len(failures)
+    unresolved = len(sessions) - len(results)
     print(f"Wrote {len(results)} verified sessions to {output}; "
-          f"{unresolved} could not be verified and {len(failures)} lookups failed.")
-    if failures:
-        raise SystemExit(1)
+          f"{unresolved} could not be verified.")
 
 
 if __name__ == "__main__":
