@@ -18,6 +18,11 @@ def _time(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+def transcript_path(identifier):
+    return ("/services/data/v68.0/connect/conversation/" + urllib.parse.quote(identifier, safe="")
+            + "/entries?queryDirection=FromStart&recordLimit=1000")
+
+
 def derive_response(assignments, events):
     """Return a response only when the first accepted human assignment matches the sender."""
     accepted = [a for a in assignments if a.get("AcceptDateTime") and a.get("UserId")
@@ -59,6 +64,9 @@ def main():
     parser.add_argument("--output", default="report_messaging_verified_responses.csv")
     parser.add_argument("--session", help="Optional single session name for a pilot")
     args = parser.parse_args()
+    if not args.session:
+        parser.error("Bulk transcript export is paused: Salesforce warns that the Connect API "
+                     "can consume active conversation capacity. Use --session for individual checks.")
 
     def sf_json(*arguments):
         command = ["sf.cmd" if sys.platform == "win32" else "sf", *arguments, "--target-org", args.org, "--json"]
@@ -118,12 +126,12 @@ def main():
             session = query("SELECT Conversation.ConversationIdentifier FROM MessagingSession WHERE Id = '" + session_id + "'")
             assignments = query("SELECT Id, UserId, User.Name, AcceptDateTime, CloseDateTime FROM AgentWork WHERE WorkItemId = '" + session_id + "' AND AcceptDateTime != NULL")
             identifier = session[0]["Conversation"]["ConversationIdentifier"]
-            transcript = get("/services/data/v68.0/connect/conversation/" + urllib.parse.quote(identifier, safe="") + "/entries")
+            transcript = get(transcript_path(identifier))
             entries = transcript.get("conversationEntries", [])
             agent_count = sum((entry.get("sender") or {}).get("role") == "Agent" for entry in entries)
             expected_count = message_counts.get(name)
             row = (derive_response(assignments, entries)
-                   if expected_count is not None and expected_count > 0 and agent_count >= expected_count
+                   if len(entries) < 1000 and expected_count is not None and expected_count > 0 and agent_count >= expected_count
                    else None)
             return name, ({"Messaging Session Name": name, "Messaging Session ID": session_id, **row}
                           if row is not None else None), None
