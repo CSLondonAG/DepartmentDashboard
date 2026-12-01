@@ -97,6 +97,21 @@ def test_email_uses_our_calendar_not_the_export_elapsed_column():
 
 
 # ------------------------------------------------------------------ messaging classification
+def test_agent_messages_with_zero_response_time_are_unmeasurable():
+    row = msg_row("example", "2026-11-25 10:40", closed=True, response=0)
+    row["Agent Message Count"] = 12
+    result = summarise(classify_messaging(pd.DataFrame([row])), "Messaging")
+    assert result.denominator == 0
+    assert result.unmeasurable == 1
+    assert result.counts == {"msg_unmeasurable_response_time": 1}
+
+
+def test_missing_message_count_and_missing_response_time_are_unmeasurable():
+    row = msg_row("example", "2026-11-25 10:40", closed=True, response=None)
+    result = classify_messaging(pd.DataFrame([row]))
+    assert result["Outcome"].iloc[0] == "msg_unmeasurable_response_time"
+
+
 def test_messaging_response_target_is_60_seconds_after_acceptance():
     frame = pd.DataFrame([
         msg_row("on", "2026-11-10 10:00", closed=True, response=60),
@@ -116,13 +131,13 @@ def test_messaging_missing_response_can_never_help_the_score():
     none = classify_messaging(msg_frame([("x", msg_row("X", "2026-11-10 10:00", closed=True), "")]))
     assert summarise(ok, "m").numerator == 1
     s = summarise(none, "m")
-    assert s.numerator == 0 and s.denominator == 1
+    assert s.numerator == 0 and s.denominator == 0 and s.unmeasurable == 1
 
 
 def test_messaging_handles_missing_optional_columns():
     out = classify_messaging(pd.DataFrame({"Assignments": [1], "Human_Agents": [1],
                                            "Any_Human_Closed": [True]}))
-    assert out["Outcome"].iloc[0] == "msg_fail_no_response"
+    assert out["Outcome"].iloc[0] == "msg_unmeasurable_response_time"
     assert classify_messaging(pd.DataFrame()).empty
 
 
@@ -141,10 +156,10 @@ def test_email_summary_counts_reconcile():
 
 def test_messaging_summary_counts_reconcile():
     s = summarise(classify_messaging(msg_frame()), "Messaging")
-    # success M1 M2 M13 ; fail M3 M4 M5 M6 ; excluded M7 M8 M9 M12 ; unmeasurable M10 M11
-    assert (s.numerator, s.failures, s.denominator) == (3, 4, 7)
-    assert s.excluded == 4 and s.unmeasurable == 2 and s.total == len(MSG_CASES)
-    assert s.coverage_pct == pytest.approx(7 / 9 * 100)
+    # success M1 M2 M13 ; fail M3 M4 M6 ; excluded M7 M8 M9 M12 ; unmeasurable M5 M10 M11
+    assert (s.numerator, s.failures, s.denominator) == (3, 3, 6)
+    assert s.excluded == 4 and s.unmeasurable == 3 and s.total == len(MSG_CASES)
+    assert s.coverage_pct == pytest.approx(6 / 9 * 100)
 
 
 # ------------------------------------------------------------------ statuses and thresholds
@@ -307,7 +322,7 @@ def test_daily_series_reconciles_to_period_totals():
     assert s["Overall Num"].sum() == ov.numerator
     assert s["Overall Den"].sum() == ov.denominator
     day = s[s["Bucket"] == pd.Timestamp("2026-11-10")].iloc[0]
-    assert day["Email Den"] == 5 and day["Messaging Den"] == 7        # cases opened / sessions started on the 10th
+    assert day["Email Den"] == 5 and day["Messaging Den"] == 6        # measurable sessions started on the 10th
     assert np.isnan(s[s["Bucket"] == pd.Timestamp("2026-11-12")]["Overall %"].iloc[0])   # gap, not 0
 
 

@@ -59,13 +59,15 @@ OUTCOMES: Dict[str, tuple] = {
     # Messaging
     "msg_success": ("success", "Handled and first response within target"),
     "msg_fail_slow": ("fail", "Handled but first response too slow"),
-    "msg_fail_no_response": ("fail", "Handled with no human response"),
+    "msg_fail_no_response": ("fail", "Handled with no recorded agent messages"),
     "msg_fail_abandoned": ("fail", "Abandoned by customer"),
     "msg_excluded_canceled": ("excluded", "Canceled (technical)"),
     "msg_excluded_unavailable": ("excluded", "Agent unavailable"),
     "msg_excluded_bot_only": ("excluded", "Bot-only (no human)"),
     "msg_excluded_test": ("excluded", "Test session"),
     "msg_unmeasurable_no_agent_work": ("unmeasurable", "No Agent Work record (unclassifiable)"),
+    "msg_unmeasurable_response_time": (
+        "unmeasurable", "Response time unavailable or inconsistent with recorded messages"),
     "msg_unmeasurable_not_accepted": (
         "unmeasurable", "Routed, never accepted, no abandon event"),
 }
@@ -170,7 +172,7 @@ def classify_messaging(
     Expected columns (all produced by the dashboard's session roll-up):
     ``Assignments`` (Agent Work rows), ``Human_Agents`` (distinct non-bot agents),
     ``Any_Human_Closed``, ``Any_Abandoned``, ``Any_Canceled``, ``Any_Unavailable``, the
-    accept->first-response metric ``response_col`` (seconds; 0/blank = no human response), and
+    accept->first-response metric ``response_col`` (seconds; 0/blank is not a usable duration), and
     optionally ``Is Test``.
 
     Precedence: unclassifiable -> bot-only -> test -> handled -> abandoned -> canceled ->
@@ -199,7 +201,10 @@ def classify_messaging(
     out["First Response Sec"] = resp
 
     handled = _bool("Any_Human_Closed")
-    has_response = resp > 0           # Salesforce emits 0 when no response exists
+    has_response = resp > 0
+    messages = (pd.to_numeric(out["Agent Message Count"], errors="coerce")
+                if "Agent Message Count" in out.columns else pd.Series(np.nan, index=out.index))
+    no_messages = messages.eq(0)
     outcome = np.select(
         [
             assignments <= 0,
@@ -207,6 +212,7 @@ def classify_messaging(
             _bool("Is Test"),
             handled & has_response & (resp <= target_sec),
             handled & has_response,
+            handled & no_messages,
             handled,
             _bool("Any_Abandoned"),
             _bool("Any_Canceled"),
@@ -219,6 +225,7 @@ def classify_messaging(
             "msg_success",
             "msg_fail_slow",
             "msg_fail_no_response",
+            "msg_unmeasurable_response_time",
             "msg_fail_abandoned",
             "msg_excluded_canceled",
             "msg_excluded_unavailable",

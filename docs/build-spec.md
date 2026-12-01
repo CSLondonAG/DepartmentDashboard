@@ -115,8 +115,10 @@ Timestamp format: `dd/mm/yyyy, HH:MM` (e.g. `22/10/2026, 16:20`). Dayfirst.
   (technical cancellation), `Unavailable`, bot-only, test, duplicate, unclassifiable. Target **80%**.
   Display every excluded category + count.
 - **First-response (60s clock)** = metric type **`Service Rep Accept To First Response Time`** in
-  `report_messaging_metrics` (accept → first response). Target **80% within 60s**. Accepted with no human
-  response = fail.
+  `report_messaging_metrics` (accept → first response). Target **80% within 60s**. A closed
+  assignment with no usable response time and zero recorded agent messages is a fail; if messages
+  were recorded or their count is missing, the response time is unmeasurable and excluded from
+  attainment. It remains visible in coverage reporting.
 - **Complete-service rule** (Messaging contribution to overall): a session succeeds **only if** handled
   by a human **AND** first-responded within 60s of acceptance. Abandoned = fail.
 - **Routing target**: accepted human Agent Work assignments should have `Speed To Answer`
