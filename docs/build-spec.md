@@ -114,12 +114,15 @@ Timestamp format: `dd/mm/yyyy, HH:MM` (e.g. `22/10/2026, 16:20`). Dayfirst.
   `report_messaging_agent_work.Status`: `Closed` (handled) vs `Abandoned`. Exclude `Canceled`
   (technical cancellation), `Unavailable`, bot-only, test, duplicate, unclassifiable. Target **80%**.
   Display every excluded category + count.
-- **First-response (20s clock)** = metric type **`Service Rep Accept To First Response Time`** in
-  `report_messaging_metrics` (accept → first response). Target **80% within 20s**. Accepted with no human
+- **First-response (60s clock)** = metric type **`Service Rep Accept To First Response Time`** in
+  `report_messaging_metrics` (accept → first response). Target **80% within 60s**. Accepted with no human
   response = fail.
 - **Complete-service rule** (Messaging contribution to overall): a session succeeds **only if** handled
-  by a human **AND** first-responded within 20s of acceptance. Abandoned = fail.
-- **Routing diagnostic** (separate from abandonment): `Assign Date`→`Accept Date`, and `Speed To Answer`.
+  by a human **AND** first-responded within 60s of acceptance. Abandoned = fail.
+- **Routing target**: accepted human Agent Work assignments should have `Speed To Answer`
+  (request → acceptance) within 5 minutes. Report the proportion of assignments meeting the
+  target and the count without a usable value; this is a department measure, not an agent target.
+  The separate `Assign Date`→`Accept Date` measure is diagnostic only.
 - **Message counts** (Change 4.2): metric types `Agent Message Count`, `End User Message Count`.
 
 ### 2.5 Business calendar (brief §5.2)

@@ -14,7 +14,7 @@ Definitions (docs/build-spec.md 2.1, 2.4, 2.5, 3):
   answered <= target = success; answered later = fail; unanswered and overdue = fail;
   unanswered and not yet due = **pending** (excluded from the mature denominator).
 * **Messaging** - complete-service rule: a session succeeds only if it was handled by a human
-  AND the human's first response came within 20 s of acceptance.  Abandoned = fail.  Canceled,
+  AND the human's first response came within 60 s of acceptance.  Abandoned = fail.  Canceled,
   Unavailable, bot-only, test and unclassifiable sessions are excluded and shown with counts.
 * **Status** - Green >= 80, Amber 70-79.9, Red < 70, Grey when coverage < 95 % or nothing mature.
 * **Provisional** - set while any Email is pending or the window is not yet fully covered by data.
@@ -32,7 +32,7 @@ import pandas as pd
 OPEN_HOUR = 7            # business day opens 07:00 CAT
 CLOSE_HOUR = 22          # ... and closes 22:00 CAT; the clock pauses overnight
 EMAIL_TARGET_BUSINESS_HOURS = 4.0
-MESSAGING_TARGET_SEC = 20.0
+MESSAGING_TARGET_SEC = 60.0
 TARGET_PCT = 80.0        # Overall (and channel) attainment target
 AMBER_FLOOR_PCT = 70.0
 COVERAGE_MIN_PCT = 95.0

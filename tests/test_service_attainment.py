@@ -97,6 +97,14 @@ def test_email_uses_our_calendar_not_the_export_elapsed_column():
 
 
 # ------------------------------------------------------------------ messaging classification
+def test_messaging_response_target_is_60_seconds_after_acceptance():
+    frame = pd.DataFrame([
+        msg_row("on", "2026-11-10 10:00", closed=True, response=60),
+        msg_row("late", "2026-11-10 10:00", closed=True, response=60.1),
+    ])
+    assert classify_messaging(frame)["Outcome"].tolist() == ["msg_success", "msg_fail_slow"]
+
+
 def test_messaging_every_hand_worked_case():
     out = classify_messaging(msg_frame())
     for (name, row, expected), actual in zip(MSG_CASES, out["Outcome"]):
@@ -182,7 +190,7 @@ def _email(n_ok, n_late=0, n_unmeasurable=0, n_pending=0):
 
 def _msg(n_ok, n_slow=0, n_abandoned=0):
     rows = [msg_row(f"o{i}", "2026-11-10 10:00", closed=True, response=5) for i in range(n_ok)]
-    rows += [msg_row(f"s{i}", "2026-11-10 10:00", closed=True, response=45) for i in range(n_slow)]
+    rows += [msg_row(f"s{i}", "2026-11-10 10:00", closed=True, response=65) for i in range(n_slow)]
     rows += [msg_row(f"a{i}", "2026-11-10 10:00", abandoned=True) for i in range(n_abandoned)]
     return classify_messaging(pd.DataFrame(rows))
 

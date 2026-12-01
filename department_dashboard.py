@@ -74,6 +74,7 @@ HYGIENE
 """
 
 import html as _html
+import importlib
 import re
 import unicodedata
 import datetime as _dt
@@ -84,6 +85,11 @@ from typing import Optional, List, Tuple
 import altair as alt
 import pandas as pd
 import streamlit as st
+
+# Streamlit can retain this module across a live deployment; refresh it before
+# importing the configured SLA target or dependent metric modules.
+import metrics.service_attainment as _service_attainment
+importlib.reload(_service_attainment)
 
 from data.ingest import clean_email_frame, normalise_case_number, reopen_timing_available
 from metrics.adherence import (
@@ -105,6 +111,7 @@ from metrics.breakdowns import (
 )
 from metrics.reconcile import email_cohort_reconciliation
 from metrics.response_clocks import email_elapsed_diagnostic, messaging_first_response_times
+from metrics.routing_sla import speed_to_answer_sla
 from metrics.service_attainment import (
     COVERAGE_MIN_PCT, EMAIL_TARGET_BUSINESS_HOURS, MESSAGING_RESPONSE_COL,
     MESSAGING_TARGET_SEC, TARGET_PCT, attainment_series, build_overall, classify_email,
@@ -470,7 +477,7 @@ EMAIL_DEVNAME = "casesChannel"
 # Enhanced Messaging uses the same real-time conversation availability pool as
 # legacy Chat in this org. The supplied presence and Agent Work exports show a
 # maximum of two simultaneous assignments, matching the existing Chat capacity.
-MESSAGING_FIRST_RESPONSE_TARGET_SEC = 60.0
+MESSAGING_FIRST_RESPONSE_TARGET_SEC = MESSAGING_TARGET_SEC
 MESSAGING_SLA_START_DATE = datetime(2026, 11, 1).date()
 MESSAGING_CHANNEL_FIELD = "Messaging Channel: Channel Name"
 MESSAGING_CHANNEL_FIELD_CANDIDATES = (
@@ -1799,13 +1806,7 @@ messaging_first_response_target_pct = (
     messaging_first_response_in_target / len(_messaging_first_response) * 100
     if len(_messaging_first_response) else None)
 
-_messaging_accept_to_response = _messaging_first_response
-messaging_accept_to_response_median = (
-    _messaging_accept_to_response.median() if len(_messaging_accept_to_response) else None)
-
-_messaging_speed = pd.to_numeric(
-    messaging_work_period["Speed To Answer"], errors="coerce").dropna()
-messaging_speed_to_answer = _messaging_speed.mean() if len(_messaging_speed) else None
+messaging_routing_sla = speed_to_answer_sla(messaging_work_period)
 
 _agent_messages = pd.to_numeric(
     messaging_period.get("Agent Message Count", pd.Series(dtype="float64")),
@@ -2167,11 +2168,13 @@ render_custom_metric(
     f"mean {fmt_mmss(messaging_first_response_mean)}",
 )
 render_custom_metric(
-    _mr3, "Avg Speed to Answer", fmt_mmss(messaging_speed_to_answer),
-    "Mean routing-request-to-acceptance time from Agent Work. This is different from the "
-    "time until the first written response.",
+    _mr3, "Speed to Answer ≤5m", fmt_pct(messaging_routing_sla.percentage),
+    "Department routing target: time from request to acceptance for accepted human Agent Work "
+    "assignments. A session can have multiple assignments. Missing or invalid times are excluded. "
+    "This is not an agent performance target.",
     COLOR_NONE,
-    f"median post-accept response {fmt_mmss(messaging_accept_to_response_median)}",
+    f"{messaging_routing_sla.within:,} of {messaging_routing_sla.measurable:,} measurable assignments"
+    f" • {messaging_routing_sla.unmeasurable:,} without usable time",
 )
 render_custom_metric(
     _mr4, "Messages Sent", f"{messaging_agent_messages:,}",
@@ -2303,14 +2306,17 @@ with _wl_b:
         {"Measure": "Handle time per handled session", "Sessions": _md.handling_per_session.n,
          "Mean": _secs(_md.handling_per_session.mean), "Median": _secs(_md.handling_per_session.median),
          "p90": _secs(_md.handling_per_session.p90)},
-        {"Measure": "Routing: assign -> accept", "Sessions": _md.routing_assign_to_accept.n,
+        {"Measure": "First assignment → first acceptance", "Sessions": _md.routing_assign_to_accept.n,
          "Mean": _secs(_md.routing_assign_to_accept.mean),
          "Median": _secs(_md.routing_assign_to_accept.median),
          "p90": _secs(_md.routing_assign_to_accept.p90)},
-        {"Measure": "Speed to answer (Agent Work)", "Sessions": _md.speed_to_answer.n,
+        {"Measure": "Request → acceptance (Agent Work)", "Sessions": _md.speed_to_answer.n,
          "Mean": _secs(_md.speed_to_answer.mean), "Median": _secs(_md.speed_to_answer.median),
          "p90": _secs(_md.speed_to_answer.p90)},
     ]).style.format({"Sessions": "{:,}"}), width="stretch", hide_index=True)
+    st.caption("Routing figures are department diagnostics, not agent performance targets. Assignment and acceptance "
+               "dates have minute precision; the Agent Work value measures request-to-acceptance "
+               "and is averaged across recorded assignments within each session.")
 
 _v1, _v2, _v3, _v4 = st.columns(4)
 render_custom_metric(_v1, "Email cases", f"{email_total:,}",

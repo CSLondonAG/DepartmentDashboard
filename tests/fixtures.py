@@ -96,7 +96,7 @@ def msg_row(name: str, start: str, assignments: int = 1, humans: int = 1, closed
 MSG_CASES: List[tuple] = [
     ("fast", msg_row("M1", "2026-11-10 10:00", closed=True, response=10), "msg_success"),
     ("exactly 20s", msg_row("M2", "2026-11-10 10:05", closed=True, response=20), "msg_success"),
-    ("20.1s", msg_row("M3", "2026-11-10 10:10", closed=True, response=20.1), "msg_fail_slow"),
+    ("60.1s", msg_row("M3", "2026-11-10 10:10", closed=True, response=60.1), "msg_fail_slow"),
     ("handled, zero metric = no response",
      msg_row("M4", "2026-11-10 10:15", closed=True, response=0), "msg_fail_no_response"),
     ("handled, missing metric", msg_row("M5", "2026-11-10 10:20", closed=True),
