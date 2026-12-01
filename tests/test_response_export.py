@@ -34,7 +34,7 @@ def test_batch_resumes_and_stops_without_marking_failed_session():
     saves = []
     error = run_batch({"A": "1", "B": "2", "C": "3"}, verify, state,
                       lambda: saves.append(dict(state["processed"])), limit=3,
-                      now=lambda: 1000, pause=lambda: None)
+                      pause=lambda: None)
     assert error == ("B", "HTTPError")
     assert calls == ["A", "B"]
     assert list(state["processed"]) == ["A"]
@@ -42,14 +42,14 @@ def test_batch_resumes_and_stops_without_marking_failed_session():
     calls.clear()
     run_batch({"A": "1", "B": "2", "C": "3"},
               lambda item: (calls.append(item[0]) or (item[0], None, None)),
-              state, lambda: None, limit=3, now=lambda: 1001, pause=lambda: None)
+              state, lambda: None, limit=3, pause=lambda: None)
     assert calls == ["B", "C"]
 
 
-def test_batch_stops_at_hourly_budget():
+def test_old_checkpoint_request_history_does_not_limit_batch():
     from scripts.export_messaging_response_times import run_batch
     state = {"processed": {}, "request_times": [999] * 300}
     calls = []
-    error = run_batch({"A": "1"}, lambda item: calls.append(item), state,
-                      lambda: None, limit=50, now=lambda: 1000, pause=lambda: None)
-    assert error == (None, "local hourly limit") and calls == []
+    error = run_batch({"A": "1"}, lambda item: (calls.append(item) or ("A", None, None)), state,
+                      lambda: None, limit=50, pause=lambda: None)
+    assert error is None and calls == [("A", "1")]

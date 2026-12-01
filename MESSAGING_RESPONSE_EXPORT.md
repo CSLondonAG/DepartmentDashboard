@@ -24,9 +24,9 @@ The helper saves only IDs and timing data, never message text or access tokens.
    ```
 
    Each run checks at most 50 sessions, one at a time, with at least two seconds between checks.
-   Run the same command again to resume. The helper stops at its own 300-checks-per-hour local
-   limit, or immediately on an API error. This is not a measurement of other apps' Salesforce
-   usage or active-conversation capacity. Stop if operations report any impact.
+   Run the same command again to resume. The helper stops immediately on an API error. It does
+   not measure other apps' Salesforce usage or active-conversation capacity. Stop if operations
+   report any impact.
 5. Only when it says **Wrote ... verified sessions**, upload
    `report_messaging_verified_responses.csv` together with the matching reports to the root of
    each dashboard repo. No complete output is written during an unfinished batch; an older file

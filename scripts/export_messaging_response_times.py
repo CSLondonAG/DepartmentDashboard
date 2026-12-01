@@ -24,16 +24,10 @@ def transcript_path(identifier):
             + "/entries?queryDirection=FromStart&recordLimit=1000")
 
 
-def run_batch(sessions, verify, state, save, limit, now=time.time, pause=lambda: time.sleep(2)):
+def run_batch(sessions, verify, state, save, limit, pause=lambda: time.sleep(2)):
     """Process a bounded sequential batch, checkpointing even before failed requests."""
     pending = [item for item in sorted(sessions.items()) if item[0] not in state["processed"]]
     for item in pending[:limit]:
-        current = now()
-        state["request_times"] = [t for t in state["request_times"] if t > current - 3600]
-        if len(state["request_times"]) >= 300:
-            save()
-            return None, "local hourly limit"
-        state["request_times"].append(current)
         save()
         name, row, error = verify(item)
         if error:
@@ -154,7 +148,7 @@ def main():
         if state.get("fingerprint") != signature:
             raise SystemExit("Reports or org changed since the checkpoint. Move the old checkpoint aside before starting a new export.")
     else:
-        state = {"fingerprint": signature, "processed": {}, "request_times": []}
+        state = {"fingerprint": signature, "processed": {}}
 
     def save():
         temporary = checkpoint.with_name(checkpoint.name + ".tmp")
