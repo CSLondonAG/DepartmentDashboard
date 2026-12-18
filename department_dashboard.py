@@ -2674,8 +2674,8 @@ else:
     if _re_ready:
         render_custom_metric(
             _bk2, "Reopened-case backlog", f"{_age_re.open_cases:,} open",
-            f"Reopened Email cases with no response since the reopen at {_bl_t:%d %b %H:%M}, "
-            f"aged from `Reopened Time`. Clock {REOPENED_TARGET_HOURS:.0f}h.",
+            f"How many reopened email cases still need another reply as of {_bl_t:%d %b %H:%M}. "
+            f"Shows outstanding follow-up work. The target is {REOPENED_TARGET_HOURS:.0f} business hours.",
             _BL_COLOR[_age_re.status],
             f"{fmt_ratio(_age_re.within_target, _age_re.open_cases)} within target • "
             f"{_age_re.over_limit:,} over 48h • {_BL_TEXT[_age_re.status]}")
@@ -2868,20 +2868,19 @@ else:
 
     _k1, _k2, _k3, _k4 = st.columns(4)
     _cx_tile(_k1, "😊 CSAT", _csat,
-             "% of valid respondents rating 4 or 5 on the 1-5 scale. Target 80%, minimum 30 "
-             "responses. Department total only: CSAT rows carry no channel.")
+             "How many customers rated their service 4 or 5 out of 5. Target 80%. "
+             "We need at least 30 replies to show a reliable result. Covers the department as a whole.")
     _cx_tile(_k2, "🎯 Survey FCR", _sfcr,
-             "% answering Yes to 'was the issue reported ... resolved by the agent?' (chat and "
-             "email questions combined). Target 80%, minimum 30 responses.")
+             "How many customers said Yes when asked whether the agent solved their problem. "
+             "Includes chat and email surveys. Target 80%; at least 30 replies are needed.")
     _cx_tile(_k3, "🔁 Operational FCR", _ofcr,
-             "Email cases resolved and NOT formally reopened within 7 days / resolved cases with a "
-             "complete 7-day window. Needs reopen timestamps, which exist only for reopens from "
-             "19 Nov 2026; earlier resolutions are never scored.")
+             "Of resolved email cases we can check for a full seven days, how many did NOT get reopened? "
+             "Useful for spotting repeat problems. Older cases may not have enough reopening data to measure.")
     render_custom_metric(
         _k4, "⭐ NPS (supporting)",
         f"{_nps.score:.1f}" if _nps.score is not None else "—",
-        "%Promoters (9-10) - %Detractors (0-6), Premier Bet and Mercury Bet combined. "
-        "Supporting only: no pass/fail status. Shown from 30 responses.", COLOR_NONE,
+        "How likely customers are to recommend us: the share scoring 9–10 minus the share scoring 0–6. "
+        "Used as a guide to customer opinion, not a pass/fail target. Needs 30 replies.", COLOR_NONE,
         f"{_nps.promoters:,} promoters • {_nps.passives:,} passives • {_nps.detractors:,} detractors")
 
     with st.expander(":material/calculate: How these reconcile (numerators, denominators, safeguards)",
