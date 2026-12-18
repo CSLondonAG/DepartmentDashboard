@@ -113,6 +113,7 @@ from metrics.breakdowns import (
 )
 from metrics.reconcile import email_cohort_reconciliation
 from metrics.assignment_response_metrics import assignment_response_summary
+from assignment_response_common import parse_messaging_datetimes
 from metrics.response_clocks import email_elapsed_diagnostic, messaging_first_response_times
 from metrics.verified_responses import apply_verified_responses
 from metrics.routing_sla import speed_to_answer_sla
@@ -1212,10 +1213,10 @@ df_items = parse_dt(df_items, ["Start DT", "End DT"], dayfirst=True)
 df_presence = parse_dt(df_presence, ["Start DT", "End DT"])
 chat_sla_df = parse_dt(chat_sla_df, ["Date/Time Opened"])
 email_sla_df = parse_dt(email_sla_df, ["Date/Time Opened", "Completion Date"])
-messaging_items_df = parse_dt(
-    messaging_items_df, ["Assign Date", "Accept Date", "Close Date"])
-messaging_metrics_long = parse_dt(
-    messaging_metrics_long, ["Start Time", "End Time"])
+for _c in ("Assign Date", "Accept Date", "Close Date"):
+    messaging_items_df[_c] = parse_messaging_datetimes(messaging_items_df[_c])
+for _c in ("Start Time", "End Time"):
+    messaging_metrics_long[_c] = parse_messaging_datetimes(messaging_metrics_long[_c])
 
 # Normalise Agent Work to the interval names used by the utilisation engine.
 # An unaccepted routing attempt deliberately has no Start DT and cannot consume

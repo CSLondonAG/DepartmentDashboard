@@ -7,6 +7,17 @@ assignments never become no-reply events merely because an export is stale.
 import pandas as pd
 
 
+def parse_messaging_datetimes(values):
+    """Parse ISO year-first dates separately from UK day-first Salesforce dates."""
+    if pd.api.types.is_datetime64_any_dtype(values.dtype):
+        return values
+    text = values.astype("string").str.strip()
+    iso = text.str.match(r"^\d{4}-\d{2}-\d{2}(?:[ T]|$)", na=False)
+    uk_dates = pd.to_datetime(text.where(~iso), format="mixed", dayfirst=True, errors="coerce")
+    iso_dates = pd.to_datetime(text.where(iso), format="ISO8601", errors="coerce")
+    return uk_dates.where(~iso, iso_dates)
+
+
 def classify_assignment_responses(work, metrics=None, assignments=None, verified=None):
     columns = ["Messaging Session Name", "Accept Date", "User: Full Name",
                "Agent Work ID", "Response Status", "Response Seconds", "Response Source"]
@@ -14,7 +25,7 @@ def classify_assignment_responses(work, metrics=None, assignments=None, verified
     if work is None or not required.issubset(work.columns):
         return pd.DataFrame(columns=columns)
     data = work.copy()
-    data["Accept Date"] = pd.to_datetime(data["Accept Date"], format="mixed", dayfirst=True, errors="coerce")
+    data["Accept Date"] = parse_messaging_datetimes(data["Accept Date"])
     data["Messaging Session Name"] = data["Messaging Session Name"].astype("string").str.strip()
     data["User: Full Name"] = data["User: Full Name"].astype("string").str.strip()
     names = data["User: Full Name"].str.casefold()

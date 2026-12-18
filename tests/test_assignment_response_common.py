@@ -30,3 +30,16 @@ def test_native_and_verified_partition():
     assert stale["Response Source"].eq("native").sum() == 1
     duplicate = classify_assignment_responses(work, metrics, pd.concat([verified, verified]))
     assert duplicate["Response Status"].eq("no_recorded_reply").sum() == 0
+
+
+def test_iso_and_uk_dates_keep_the_same_calendar_day():
+    work = pd.DataFrame({
+        "Agent Work ID": ["A", "B", "C", "D"],
+        "Messaging Session Name": ["S1", "S2", "S3", "S4"],
+        "User: Full Name": ["Agent"] * 4,
+        "Accept Date": ["2026-12-07 10:00", "07/12/2026 10:00",
+                        "2026-07-12 10:00", "invalid"],
+    })
+    classified = classify_assignment_responses(work)
+    assert classified["Accept Date"].dt.date.tolist() == [
+        date(2026, 12, 7), date(2026, 12, 7), date(2026, 7, 12)]
