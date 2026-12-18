@@ -2115,34 +2115,29 @@ st.subheader(":material/dashboard: Core Metrics")
 if has_chat_data:
     c1, c2, c3, c4 = st.columns(4)
     render_custom_metric(c1, "💬 Total Chats", f"{chat_total:,}",
-                         "Distinct chat cases first handled in the period. Counted once even if "
-                         "the case was routed more than once.",
+                         "Different Live Chat cases agents started handling. Each case counts once, even if it was passed between agents. Useful for tracking demand.",
                          COLOR_NONE,
                          f"{chat_multi_touch:,} handled more than once" if chat_multi_touch else "")
     render_custom_metric(c2, "✉️ Total Emails", f"{email_total:,}",
-                         "Distinct email cases first handled in the period. A case that is "
-                         "re-opened and routed again counts ONCE, not once per touch.",
+                         "Different email cases agents started handling. Each case counts once, even when it needs more work later. Useful for tracking demand.",
                          COLOR_NONE,
                          f"{email_reopened:,} re-opened" if email_reopened else "")
     render_custom_metric(c3, "⏳ Avg Chat Handle Time", fmt_mmss(chat_aht),
-                         "Total handle time per chat case, summed across every touch",
+                         "Average time spent working on each chat case, including follow-up handling. Shows how much work a case requires; faster is not always better.",
                          COLOR_NONE,
                          f"{chat_touches:.2f} touches/case" if chat_touches else "")
     render_custom_metric(c4, "⏳ Avg Email Handle Time", fmt_mmss(email_aht),
-                         "Total handle time per email case, summed across EVERY touch — including "
-                         "re-opens handled later and by different agents",
+                         "Average total time spent working on each email case, including follow-up work by other agents. Shows how much effort each case needs.",
                          COLOR_NONE,
                          f"{email_touches:.2f} touches/case" if email_touches else "")
 else:
     _ce1, _ce2 = st.columns(2)
     render_custom_metric(_ce1, "✉️ Total Emails", f"{email_total:,}",
-                         "Distinct email cases first handled in the period. A case that is "
-                         "re-opened and routed again counts ONCE, not once per touch.",
+                         "Different email cases agents started handling. Each case counts once, even when it needs more work later. Useful for tracking demand.",
                          COLOR_NONE,
                          f"{email_reopened:,} re-opened" if email_reopened else "")
     render_custom_metric(_ce2, "⏳ Avg Email Handle Time", fmt_mmss(email_aht),
-                         "Total handle time per email case, summed across EVERY touch — including "
-                         "re-opens handled later and by different agents",
+                         "Average total time spent working on each email case, including follow-up work by other agents. Shows how much effort each case needs.",
                          COLOR_NONE,
                          f"{email_touches:.2f} touches/case" if email_touches else "")
 
@@ -2150,28 +2145,26 @@ st.markdown("#### :material/forum: Enhanced Messaging")
 _m1, _m2, _m3, _m4 = st.columns(4)
 render_custom_metric(
     _m1, "Messaging Sessions", f"{messaging_total:,}",
-    "Unique Messaging sessions started in the selected period. Counted once even when "
-    "routing, cancellation or transfer creates several Agent Work rows.",
+    "New customer messaging conversations started in this period. A conversation counts once, even when passed between agents. Useful for tracking demand.",
     COLOR_NONE,
     f"{messaging_assignments:,} routing assignments",
 )
 render_custom_metric(
     _m2, "Sessions Handled", f"{messaging_handled:,}",
-    "Sessions with at least one closed human Agent Work assignment.",
+    "Customer messaging conversations handled by at least one human agent. Compare with total sessions to see how much demand received agent help.",
     COLOR_NONE,
     f"{messaging_abandoned:,} unhandled/abandoned"
     + (f" • {messaging_unclassified:,} unclassified" if messaging_unclassified else ""),
 )
 render_custom_metric(
     _m3, "Messaging AHT", fmt_mmss(messaging_aht),
-    "Mean total Agent Work handle time per handled Messaging session. Multiple assignments "
-    "for the same session are summed before averaging.",
+    "Average time spent handling a messaging conversation. If several agents helped, their time is added together. Useful for workload planning.",
     COLOR_NONE,
     "Agent Work Handle Time",
 )
 render_custom_metric(
     _m4, "Transferred Sessions", f"{messaging_transfers:,}",
-    "Sessions handled by more than one human agent.",
+    "Conversations involving more than one human agent. Useful for seeing when handovers add work or customers need specialist help.",
     COLOR_NONE,
     f"{(messaging_transfers / messaging_handled):.1%} of handled"
     if messaging_handled else "",
@@ -2180,30 +2173,26 @@ render_custom_metric(
 _mr1, _mr2, _mr3, _mr4 = st.columns(4)
 render_custom_metric(
     _mr1, "First Response ≤60s", fmt_pct(messaging_first_response_target_pct),
-    "Share of sessions with a positive accept-to-first-agent-response time at or below 60 seconds. "
-    "Unverified zero values are excluded; independently verified zero-second responses are included.",
+    "How many conversations received their FIRST agent reply within 60 seconds of acceptance. Each conversation counts once. Only reliable response times are used.",
     COLOR_NONE,
     f"{messaging_first_response_in_target:,} of {len(_messaging_first_response):,} measurable",
 )
 render_custom_metric(
     _mr2, "Median First Response", fmt_mmss(messaging_first_response_median),
-    "Median time from agent acceptance to first agent response. Median is used because asynchronous sessions "
-    "create a substantial long tail.",
+    "The typical wait between an agent accepting a conversation and their first reply. The middle time is shown so unusual delays do not distort it.",
     COLOR_NONE,
     f"mean {fmt_mmss(messaging_first_response_mean)}",
 )
 render_custom_metric(
     _mr3, "Speed to Answer ≤5m", fmt_pct(messaging_routing_sla.percentage),
-    "Department routing target: time from request to acceptance for accepted human Agent Work "
-    "assignments. A session can have multiple assignments. Missing or invalid times are excluded. "
-    "This is not an agent performance target.",
+    "How often a conversation is accepted within five minutes of being sent to an agent. This measures routing, NOT individual agent performance.",
     COLOR_NONE,
     f"{messaging_routing_sla.within:,} of {messaging_routing_sla.measurable:,} measurable assignments"
     f" • {messaging_routing_sla.unmeasurable:,} without usable time",
 )
 render_custom_metric(
     _mr4, "Messages Sent", f"{messaging_agent_messages:,}",
-    "Total agent messages sent in sessions started in the selected period.",
+    "How many messages agents sent in conversations started in this period. Shows conversation activity; sending more messages is not automatically better.",
     COLOR_NONE,
     f"{messaging_customer_messages:,} customer messages",
 )
@@ -2211,8 +2200,7 @@ render_custom_metric(
 _assign_col, _assign_note = st.columns([1, 3])
 render_custom_metric(
     _assign_col, "Assignment replies ≤60s", fmt_pct(_assignment_summary.percentage),
-    "Measured human assignments accepted in the selected period; the response clock starts at "
-    "each agent's own acceptance. No recorded reply and unverified assignments are shown separately.",
+    "How many timed agent assignments got a reply within 60 seconds of THAT agent accepting. Transfers create new assignments. Missing replies are reported separately.",
     COLOR_NONE,
     f"{_assignment_summary.within:,} of {_assignment_summary.timed:,} timed assignments",
 )
@@ -2293,9 +2281,7 @@ _chat_util_tooltip = (
     "and 'Available_All' are eligible; residual shared capacity is used for the email KPI."
 )
 _email_util_tooltip = (
-    "Email load divided by assignable email capacity. Email-only presence supplies "
-    "100% email capacity. During 'Available_All', email capacity is counted only while "
-    "the agent has no active Messaging/chat session; any active session removes Email capacity."
+    "How much time available for emails was actually spent handling them. Active conversations are not also counted as email capacity. Useful for spotting workload pressure."
 )
 
 _util_lines = [UtilisationLine("Conversation", dept_chat_load / 3600, dept_chat_avail / 3600),
@@ -2363,18 +2349,17 @@ with _wl_b:
 
 _v1, _v2, _v3, _v4 = st.columns(4)
 render_custom_metric(_v1, "Email cases", f"{email_total:,}",
-                     "Distinct Email cases first handled in the period (counted once however many "
-                     "times they were routed).", COLOR_NONE,
+                     "Different email cases the team began handling. Each case counts once even if it needed additional work.", COLOR_NONE,
                      f"{_eh.multi_touch_cases:,} handled more than once" if _eh.cases else "")
 render_custom_metric(_v2, "Messaging sessions", f"{_md.sessions:,}",
-                     "Unique Messaging sessions started in the period.", COLOR_NONE,
+                     "Customer messaging conversations started during this period. Useful for monitoring demand.", COLOR_NONE,
                      f"{_md.handled:,} handled by a human")
 render_custom_metric(_v3, "Messages", f"{int(_md.agent_messages.total):,} agent",
-                     "Agent and customer messages in sessions started in the period.", COLOR_NONE,
+                     "Messages exchanged by agents and customers in conversations started this period. Useful for understanding interaction levels.", COLOR_NONE,
                      f"{int(_md.customer_messages.total):,} customer • median "
                      f"{_md.agent_messages.median or 0:.0f} / {_md.customer_messages.median or 0:.0f} per session")
 render_custom_metric(_v4, "Transferred sessions", f"{_md.transferred:,}",
-                     "Handled Messaging sessions worked by more than one human agent.", COLOR_NONE,
+                     "Messaging conversations handled by more than one agent. Useful for understanding handovers and transfers.", COLOR_NONE,
                      fmt_ratio(_md.transferred, _md.handled) + " of handled" if _md.handled else "")
 if has_chat_data:
     st.caption(f"Historical Live Chat (before 1 Nov 2026): {chat_total:,} chats, average handle time "
@@ -2397,22 +2382,19 @@ else:
     _ad1, _ad2, _ad3 = st.columns(3)
     render_custom_metric(
         _ad1, "Schedule Adherence", fmt_pct_floor(_adh.rate_pct),
-        f"Productive scheduled minutes / expected productive minutes, time-weighted across "
-        f"agents, only inside scheduled shifts, capped at 100%. Target {ADH_TARGET_PCT:.0f}%. "
-        f"Green >= 95, Amber 90-94.9, Red < 90, Grey when coverage < {ADH_COVERAGE_MIN_PCT:.0f}%.",
+        f"How much customer-service time planned on the rota was actually provided, allowing for approved work and breaks. "
+        f"Target {ADH_TARGET_PCT:.0f}%. Green 95%+, amber 90–94.9%, red below 90%; grey means too little data.",
         _adh_color,
         f"{fmt_ratio(int(round(_adh.productive_secs / 60)), int(round(_adh.expected_secs / 60)))} min"
         f" • {_adh_text}")
     render_custom_metric(
         _ad2, "Coverage", fmt_pct_floor(_adh.coverage_pct),
-        "Scheduled shift time belonging to people who can be matched to presence records. "
-        "Shifts with no presence data at all are a coverage gap, not scored as absence.",
+        "How much rota time can be checked against agent login records. Missing records mean we cannot assess that time; they do NOT automatically mean absence.",
         COLOR_GOOD if (_adh.coverage_pct or 0) >= ADH_COVERAGE_MIN_PCT else COLOR_NONE,
         f"{_adh.shifts:,} shifts scored • {_adh.unmatched_shifts:,} unmatched")
     render_custom_metric(
         _ad3, "Late / early incidents", f"{_adh.late_incidents + _adh.early_incidents:,}",
-        "A late start or early finish counts only when the variance exceeds 5 minutes; the full "
-        "variance is recorded.",
+        "Times agents started more than five minutes late or finished more than five minutes early. Useful for spotting gaps in planned staffing.",
         COLOR_NONE,
         f"late {_adh.late_incidents:,} ({_adh.late_variance_secs / 60:,.0f} min) • "
         f"early {_adh.early_incidents:,} ({_adh.early_variance_secs / 60:,.0f} min)")
@@ -2476,23 +2458,18 @@ def _att_tile(container, title, summ, tooltip, provisional=False):
 _a1, _a2, _a3 = st.columns(3)
 _att_tile(
     _a1, "Overall Service Attainment", overall_p,
-    f"(Successful eligible Email + successful eligible Messaging) / combined mature eligible "
-    f"contacts. Target {TARGET_PCT:.0f}%. Green >= 80, Amber 70-79.9, Red < 70, Grey when "
-    f"coverage < {COVERAGE_MIN_PCT:.0f}% or nothing is mature. Overall alone decides pass/fail.",
+    f"Of customer contacts we can assess, how many met our email or messaging service promise? "
+    f"Target {TARGET_PCT:.0f}%. Green 80%+, amber 70–79.9%, red below 70%; grey means too little reliable data. This is the main department result.",
     provisional=overall_p.provisional)
 _att_tile(
     _a2, "Email first response", overall_p.email,
-    f"Replied within {EMAIL_TARGET_BUSINESS_HOURS:.0f} business hours of queue entry "
-    "(07:00-22:00 CAT, 7 days/week), recomputed from Date/Time Opened -> Completion Date. "
-    "Overdue unanswered = fail; not yet due = pending and excluded. Informational: does not veto Overall. "
-    "Counts cases that ENTERED THE QUEUE in the period (email.csv), which differs from Core Metrics "
-    "'Total Emails' (cases first handled by an agent): see the reconciliation below.",
+    f"Of emails due a response, how many were answered within {EMAIL_TARGET_BUSINESS_HOURS:.0f} service hours (07:00–22:00 CAT daily)? "
+    "Overdue unanswered emails miss the target; those not due yet are left out for now. Counts cases arriving, not just cases handled.",
     provisional=overall_p.email.pending > 0)
 _att_tile(
     _a3, "Messaging complete service", overall_p.messaging,
-    f"Handled by a human AND first human response within {MESSAGING_TARGET_SEC:.0f}s of "
-    "acceptance. Abandoned = fail. Canceled, unavailable, bot-only, test and unclassifiable "
-    "sessions are excluded (counts below). Informational: does not veto Overall.")
+    f"Of messaging conversations we can assess, how many were handled by a person AND received the first reply within {MESSAGING_TARGET_SEC:.0f} seconds of acceptance? "
+    "Abandoned sessions miss the target; cancelled, bot-only and test sessions are excluded.")
 
 _pp = overall_p.pp_vs(overall_prev)
 _cap = [f"Target {TARGET_PCT:.0f}%."]
@@ -2697,8 +2674,8 @@ else:
     if _re_ready:
         render_custom_metric(
             _bk2, "Reopened-case backlog", f"{_age_re.open_cases:,} open",
-            f"Reopened Email cases with no response since the reopen at {_bl_t:%d %b %H:%M}, "
-            f"aged from `Reopened Time`. Clock {REOPENED_TARGET_HOURS:.0f}h.",
+            f"How many reopened email cases still need another reply as of {_bl_t:%d %b %H:%M}. "
+            f"Shows outstanding follow-up work. The target is {REOPENED_TARGET_HOURS:.0f} business hours.",
             _BL_COLOR[_age_re.status],
             f"{fmt_ratio(_age_re.within_target, _age_re.open_cases)} within target • "
             f"{_age_re.over_limit:,} over 48h • {_BL_TEXT[_age_re.status]}")
@@ -2891,20 +2868,19 @@ else:
 
     _k1, _k2, _k3, _k4 = st.columns(4)
     _cx_tile(_k1, "😊 CSAT", _csat,
-             "% of valid respondents rating 4 or 5 on the 1-5 scale. Target 80%, minimum 30 "
-             "responses. Department total only: CSAT rows carry no channel.")
+             "How many customers rated their service 4 or 5 out of 5. Target 80%. "
+             "We need at least 30 replies to show a reliable result. Covers the department as a whole.")
     _cx_tile(_k2, "🎯 Survey FCR", _sfcr,
-             "% answering Yes to 'was the issue reported ... resolved by the agent?' (chat and "
-             "email questions combined). Target 80%, minimum 30 responses.")
+             "How many customers said Yes when asked whether the agent solved their problem. "
+             "Includes chat and email surveys. Target 80%; at least 30 replies are needed.")
     _cx_tile(_k3, "🔁 Operational FCR", _ofcr,
-             "Email cases resolved and NOT formally reopened within 7 days / resolved cases with a "
-             "complete 7-day window. Needs reopen timestamps, which exist only for reopens from "
-             "19 Nov 2026; earlier resolutions are never scored.")
+             "Of resolved email cases we can check for a full seven days, how many did NOT get reopened? "
+             "Useful for spotting repeat problems. Older cases may not have enough reopening data to measure.")
     render_custom_metric(
         _k4, "⭐ NPS (supporting)",
         f"{_nps.score:.1f}" if _nps.score is not None else "—",
-        "%Promoters (9-10) - %Detractors (0-6), Premier Bet and Mercury Bet combined. "
-        "Supporting only: no pass/fail status. Shown from 30 responses.", COLOR_NONE,
+        "How likely customers are to recommend us: the share scoring 9–10 minus the share scoring 0–6. "
+        "Used as a guide to customer opinion, not a pass/fail target. Needs 30 replies.", COLOR_NONE,
         f"{_nps.promoters:,} promoters • {_nps.passives:,} passives • {_nps.detractors:,} detractors")
 
     with st.expander(":material/calculate: How these reconcile (numerators, denominators, safeguards)",
