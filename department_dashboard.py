@@ -113,6 +113,7 @@ from metrics.breakdowns import (
 )
 from metrics.reconcile import email_cohort_reconciliation
 from metrics.assignment_response_metrics import assignment_response_summary
+from assignment_response_common import parse_messaging_datetimes
 from metrics.response_clocks import email_elapsed_diagnostic, messaging_first_response_times
 from metrics.verified_responses import apply_verified_responses
 from metrics.routing_sla import speed_to_answer_sla
@@ -1212,10 +1213,10 @@ df_items = parse_dt(df_items, ["Start DT", "End DT"], dayfirst=True)
 df_presence = parse_dt(df_presence, ["Start DT", "End DT"])
 chat_sla_df = parse_dt(chat_sla_df, ["Date/Time Opened"])
 email_sla_df = parse_dt(email_sla_df, ["Date/Time Opened", "Completion Date"])
-messaging_items_df = parse_dt(
-    messaging_items_df, ["Assign Date", "Accept Date", "Close Date"])
-messaging_metrics_long = parse_dt(
-    messaging_metrics_long, ["Start Time", "End Time"])
+for _c in ("Assign Date", "Accept Date", "Close Date"):
+    messaging_items_df[_c] = parse_messaging_datetimes(messaging_items_df[_c])
+for _c in ("Start Time", "End Time"):
+    messaging_metrics_long[_c] = parse_messaging_datetimes(messaging_metrics_long[_c])
 
 # Normalise Agent Work to the interval names used by the utilisation engine.
 # An unaccepted routing attempt deliberately has no Start DT and cannot consume
@@ -1795,16 +1796,14 @@ _messaging_period_names = set(messaging_period["Messaging Session Name"])
 messaging_work_period = messaging_items_df[
     messaging_items_df["Messaging Session Name"].isin(_messaging_period_names)
 ].copy()
-_eligible_session_names = set(messaging_sessions.loc[
-    messaging_sessions["Start Time"] >= pd.Timestamp(MESSAGING_SLA_START_DATE), "Messaging Session Name"])
 _assignment_period = messaging_items_df[
-    messaging_items_df["Messaging Session Name"].isin(_eligible_session_names)
-    & (messaging_items_df["Accept Date"] >= ts_start)
+    (messaging_items_df["Accept Date"] >= ts_start)
     & (messaging_items_df["Accept Date"] < ts_end)
 ].copy()
 _assignment_export = (load_csv_cached(str(assignment_responses_path), file_signature(assignment_responses_path))
                       if assignment_responses_path.exists() else pd.DataFrame())
-_assignment_summary = assignment_response_summary(_assignment_period, _assignment_export)
+_assignment_summary = assignment_response_summary(_assignment_period, _assignment_export, messaging_metrics_long,
+                                                  messaging_items_df, _verified_responses)
 
 
 messaging_total = int(len(messaging_period))
@@ -2218,12 +2217,14 @@ render_custom_metric(
     f"{_assignment_summary.within:,} of {_assignment_summary.timed:,} timed assignments",
 )
 with _assign_note:
-    if not assignment_responses_path.exists():
-        st.info("Assignment-level response timing is unavailable until the verified assignment export is uploaded.")
-    else:
-        st.caption(f"{_assignment_summary.accepted:,} accepted human assignments: "
-                   f"{_assignment_summary.timed:,} timed, {_assignment_summary.no_reply:,} with no recorded agent reply, "
-                   f"{_assignment_summary.unverified:,} not verified. The percentage covers timed assignments only.")
+    st.caption(f"{_assignment_summary.accepted:,} accepted human assignments: "
+               f"{_assignment_summary.timed:,} timed, {_assignment_summary.no_reply:,} with no recorded agent reply, "
+               f"{_assignment_summary.unverified:,} unassessed. "
+               f"{_assignment_summary.native:,} native single-assignment timings; "
+               f"{_assignment_summary.verified:,} conversation-verified assignments. "
+               "The percentage covers timed assignments only.")
+    if _assignment_summary.unverified:
+        st.warning("Some accepted assignments could not be assessed. Missing rows are not counted as no replies.")
 
 with st.expander("Daily Enhanced Messaging detail"):
     _messaging_daily_rows = []
